@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+class LoginController extends Controller
+{
+    public function create()
+    {
+        return view('auth.login');
+    }
+
+    public function store(Request $request)
+    {
+        $credentials = $request->validate([
+            'email' => ['required', 'string', 'email'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $key = Str::lower($credentials['email']).'|'.$request->ip();
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            throw ValidationException::withMessages([
+                'email' => 'Too many login attempts. Try again in '.RateLimiter::availableIn($key).' seconds.',
+            ]);
+        }
+
+        if (! Auth::attempt(['email' => Str::lower($credentials['email']), 'password' => $credentials['password']])) {
+            RateLimiter::hit($key, 60);
+            throw ValidationException::withMessages(['email' => 'These credentials do not match our records.']);
+        }
+
+        RateLimiter::clear($key);
+
+        if (! Auth::user()->is_active) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            throw ValidationException::withMessages(['email' => 'Your account has been suspended. Please contact the SkillBridge team.']);
+        }
+
+        $request->session()->regenerate();
+
+        return redirect()->intended(Auth::user()->isAdmin() ? route('admin.dashboard') : route('dashboard'));
+    }
+
+    public function destroy(Request $request)
+    {
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('home')->with('success', 'You have been signed out.');
+    }
+}

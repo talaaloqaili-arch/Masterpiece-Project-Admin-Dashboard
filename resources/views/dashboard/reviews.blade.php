@@ -1,0 +1,58 @@
+@extends('layouts.dashboard')
+@section('eyebrow', 'Community')
+@section('title', 'Reviews')
+@section('subtitle', 'Feedback from completed exchanges.')
+
+@section('content')
+  <div class="stats">
+    <x-stat icon="fa-star" label="Average rating" :value="$average ? $average.' / 5' : '—'" />
+    <x-stat icon="fa-comment" label="Reviews received" :value="$received->count()" />
+    <x-stat icon="fa-pen" label="Reviews written" :value="$written->count()" />
+    <x-stat icon="fa-hourglass-half" label="Waiting for your review" :value="$toReview->count()" />
+  </div>
+
+  @if($toReview->isNotEmpty())
+    <div class="panel mb">
+      <div class="panel-head"><h3><i class="fa-solid fa-hourglass-half"></i> Waiting for your review</h3></div>
+      @foreach($toReview as $exchange)
+        <div class="list-item">
+          <div class="grow"><b class="truncate">{{ $exchange->listing->title }}</b><small>with {{ $exchange->otherParticipant(auth()->user())->name }}</small></div>
+          <a class="b by sm" href="{{ route('exchanges.show', $exchange) }}#reviews">Write review</a>
+        </div>
+      @endforeach
+    </div>
+  @endif
+
+  <div class="cols">
+    <div class="panel">
+      <div class="panel-head"><h3><i class="fa-solid fa-inbox"></i> Received</h3></div>
+      @forelse($received as $review)
+        <div class="list-item" style="align-items:flex-start">
+          <x-avatar :user="$review->reviewer" />
+          <div class="grow">
+            <b>{{ $review->reviewer->name }}</b> <x-stars :rating="$review->rating" />
+            <p class="small mu break">{{ $review->comment ?: 'No comment.' }}</p>
+            <small>{{ $review->exchange->listing->title }} · {{ $review->created_at->diffForHumans() }}</small>
+          </div>
+        </div>
+      @empty
+        <x-empty icon="fa-star" title="No reviews yet">Complete an exchange and your partner can review you.</x-empty>
+      @endforelse
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h3><i class="fa-solid fa-pen"></i> Written by you</h3></div>
+      @forelse($written as $review)
+        <div class="list-item" style="align-items:flex-start">
+          <x-avatar :user="$review->reviewee" />
+          <div class="grow">
+            <b>{{ $review->reviewee->name }}</b> <x-stars :rating="$review->rating" />
+            <p class="small mu break">{{ $review->comment ?: 'No comment.' }}</p>
+            <small>{{ $review->exchange->listing->title }} · {{ $review->created_at->diffForHumans() }}</small>
+          </div>
+        </div>
+      @empty
+        <p class="mu small">You haven't written any reviews yet.</p>
+      @endforelse
+    </div>
+  </div>
+@endsection

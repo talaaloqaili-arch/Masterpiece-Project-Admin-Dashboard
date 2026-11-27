@@ -1,0 +1,192 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Exchange;
+use App\Models\Notification;
+use App\Models\Skill;
+use App\Models\SkillListing;
+use App\Models\User;
+use App\Services\CreditService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class ExchangeWorkflowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $owner;
+
+    private User $requester;
+
+    private SkillListing $listing;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->owner = User::factory()->create();
+        $this->requester = User::factory()->create();
+        $this->listing = SkillListing::factory()->for($this->owner)->create();
+    }
+
+    private function requestExchange(): Exchange
+    {
+        $offered = Skill::factory()->create();
+        $this->actingAs($this->requester)->post(route('exchanges.store', $this->listing), [
+            'offered_skill_id' => $offered->id,
+            'message' => 'Hi! I would love to learn this skill from you.',
+        ])->assertSessionHasNoErrors();
+
+        return Exchange::latest('id')->firstOrFail();
+    }
+
+    public function test_full_exchange_workflow(): void
+    {
+        app(CreditService::class)->grantSignupBonus($this->requester);
+
+        // 1–3. Request → pending exchange + notification for the owner.
+        $exchange = $this->requestExchange();
+        $this->assertSame(Exchange::PENDING, $exchange->status);
+        $this->assertSame($this->owner->id, $exchange->recipient_id);
+        $this->assertDatabaseHas('notifications', ['user_id' => $this->owner->id, 'type' => 'ExchangeRequested']);
+
+        // Requester cannot accept their own request.
+        $this->actingAs($this->requester)->patch(route('exchanges.accept', $exchange))->assertForbidden();
+
+        // 4–5. Owner accepts → active + notification for requester.
+        $this->actingAs($this->owner)->patch(route('exchanges.accept', $exchange))->assertRedirect();
+        $exchange->refresh();
+        $this->assertSame(Exchange::ACTIVE, $exchange->status);
+        $this->assertNotNull($exchange->started_at);
+        $this->assertDatabaseHas('notifications', ['user_id' => $this->requester->id, 'type' => 'ExchangeResponded']);
+
+        // 6. Schedule a session.
+        $this->actingAs($this->requester)->post(route('sessions.store', $exchange), [
+            'scheduled_at' => now()->addDays(2)->format('Y-m-d H:i'),
+            'duration_minutes' => 60,
+            'session_role' => 'learning',
+            'meeting_link' => 'https://meet.example.com/abc',
+            'notes' => 'First session',
+        ])->assertSessionHasNoErrors();
+        $session = $exchange->sessions()->firstOrFail();
+        $this->assertDatabaseHas('notifications', ['user_id' => $this->owner->id, 'type' => 'SessionScheduled']);
+        $this->actingAs($this->requester)->get(route('exchanges.show', $exchange))
+            ->assertOk()->assertSee('You are learning');
+
+        // Edit and cancel the session.
+        $this->actingAs($this->owner)->put(route('sessions.update', $session), [
+            'scheduled_at' => now()->addDays(3)->format('Y-m-d H:i'), 'duration_minutes' => 90,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(90, $session->fresh()->duration_minutes);
+        $this->actingAs($this->owner)->patch(route('sessions.cancel', $session))->assertRedirect();
+        $this->assertSame('cancelled', $session->fresh()->status);
+
+        // 7. Messaging between participants.
+        $this->actingAs($this->requester)->post(route('messages.store', $exchange), ['message' => 'See you soon!'])->assertRedirect();
+        $this->assertDatabaseHas('messages', ['exchange_id' => $exchange->id, 'sender_id' => $this->requester->id]);
+        $this->assertDatabaseHas('notifications', ['user_id' => $this->owner->id, 'type' => 'NewMessage']);
+        $this->actingAs($this->owner)->get(route('messages.index', ['exchange' => $exchange->id]))->assertOk()->assertSee('See you soon!');
+        $this->assertNotNull($exchange->messages()->first()->read_at);
+
+        // Reviews are not allowed before completion.
+        $this->actingAs($this->owner)->post(route('reviews.store', $exchange), ['rating' => 5])->assertForbidden();
+
+        // 8. Complete → reviews.
+        $this->actingAs($this->owner)->patch(route('exchanges.complete', $exchange))->assertRedirect();
+        $this->assertSame(Exchange::COMPLETED, $exchange->fresh()->status);
+        $this->assertDatabaseHas('notifications', ['user_id' => $this->requester->id, 'type' => 'ExchangeStatusChanged']);
+
+        $this->actingAs($this->requester)->post(route('reviews.store', $exchange), ['rating' => 6])->assertSessionHasErrors('rating');
+        $this->actingAs($this->requester)->post(route('reviews.store', $exchange), ['rating' => 0])->assertSessionHasErrors('rating');
+        $this->actingAs($this->requester)->post(route('reviews.store', $exchange), ['rating' => 5, 'comment' => 'Great teacher'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('reviews', ['exchange_id' => $exchange->id, 'reviewer_id' => $this->requester->id, 'reviewee_id' => $this->owner->id, 'rating' => 5]);
+
+        // Duplicate review is rejected.
+        $this->actingAs($this->requester)->post(route('reviews.store', $exchange), ['rating' => 4])->assertSessionHasErrors('rating');
+        $this->assertSame(1, $exchange->reviews()->count());
+    }
+
+    public function test_user_cannot_request_own_listing(): void
+    {
+        $this->actingAs($this->owner)->post(route('exchanges.store', $this->listing), ['message' => 'Requesting myself, which is wrong.'])
+            ->assertForbidden();
+        $this->assertSame(0, Exchange::count());
+    }
+
+    public function test_cannot_request_inactive_listing_or_duplicate_open_request(): void
+    {
+        $this->requestExchange();
+        $this->actingAs($this->requester)->post(route('exchanges.store', $this->listing), [
+            'offered_skill_id' => Skill::factory()->create()->id,
+            'message' => 'Second request for the same listing.',
+        ])
+            ->assertSessionHasErrors('listing');
+        $this->assertSame(1, Exchange::count());
+
+        $inactive = SkillListing::factory()->for($this->owner)->inactive()->create();
+        $this->actingAs($this->requester)->post(route('exchanges.store', $inactive), ['message' => 'Requesting an inactive listing.'])
+            ->assertForbidden();
+    }
+
+    public function test_owner_can_reject_and_requester_can_withdraw(): void
+    {
+        $exchange = $this->requestExchange();
+        $this->actingAs($this->owner)->patch(route('exchanges.reject', $exchange))->assertRedirect(route('exchanges.requests'));
+        $this->assertSame(Exchange::REJECTED, $exchange->fresh()->status);
+
+        // Rejected exchange cannot be accepted any more.
+        $this->actingAs($this->owner)->patch(route('exchanges.accept', $exchange))->assertForbidden();
+
+        $second = Exchange::factory()->create(['listing_id' => $this->listing->id, 'requester_id' => $this->requester->id]);
+        $this->actingAs($this->requester)->patch(route('exchanges.cancel', $second))->assertRedirect();
+        $this->assertSame(Exchange::CANCELLED, $second->fresh()->status);
+    }
+
+    public function test_outsiders_cannot_access_an_exchange_or_its_messages(): void
+    {
+        $exchange = Exchange::factory()->active()->create(['listing_id' => $this->listing->id, 'requester_id' => $this->requester->id]);
+        $exchange->messages()->create(['sender_id' => $this->requester->id, 'message' => 'Private text']);
+        $outsider = User::factory()->create();
+
+        $this->actingAs($outsider)->get(route('exchanges.show', $exchange))->assertForbidden();
+        $this->actingAs($outsider)->get(route('messages.index', ['exchange' => $exchange->id]))->assertForbidden();
+        $this->actingAs($outsider)->post(route('messages.store', $exchange), ['message' => 'hi'])->assertForbidden();
+        $this->actingAs($outsider)->post(route('sessions.store', $exchange), [
+            'scheduled_at' => now()->addDay()->format('Y-m-d H:i'), 'duration_minutes' => 30, 'session_role' => 'learning',
+        ])->assertForbidden();
+        $this->actingAs($outsider)->patch(route('exchanges.complete', $exchange))->assertForbidden();
+        $this->actingAs($outsider)->patch(route('exchanges.cancel', $exchange))->assertForbidden();
+
+        // Admins see a moderation view without message contents.
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin)->get(route('exchanges.show', $exchange))->assertRedirect(route('admin.exchanges.show', $exchange));
+        $this->actingAs($admin)->get(route('admin.exchanges.show', $exchange))->assertOk()->assertDontSee('Private text');
+    }
+
+    public function test_sessions_require_an_active_exchange_and_valid_data(): void
+    {
+        $pending = $this->requestExchange();
+        $this->actingAs($this->owner)->post(route('sessions.store', $pending), [
+            'scheduled_at' => now()->addDay()->format('Y-m-d H:i'), 'duration_minutes' => 30, 'session_role' => 'learning',
+        ])->assertForbidden();
+
+        $pending->update(['status' => Exchange::ACTIVE]);
+        $this->actingAs($this->owner)->post(route('sessions.store', $pending), [
+            'scheduled_at' => now()->subDay()->format('Y-m-d H:i'), 'duration_minutes' => 5,
+            'session_role' => 'learning', 'meeting_link' => 'javascript:alert(1)',
+        ])->assertSessionHasErrors(['scheduled_at', 'duration_minutes', 'meeting_link']);
+    }
+
+    public function test_notifications_can_be_opened_only_by_their_owner(): void
+    {
+        $this->requestExchange();
+        $notification = Notification::where('user_id', $this->owner->id)->firstOrFail();
+
+        $this->actingAs($this->requester)->get(route('notifications.open', $notification))->assertForbidden();
+        $this->actingAs($this->owner)->get(route('notifications.open', $notification))->assertRedirect();
+        $this->assertNotNull($notification->fresh()->read_at);
+
+        $this->actingAs($this->owner)->post(route('notifications.read-all'))->assertRedirect();
+        $this->assertSame(0, $this->owner->unreadNotifications()->count());
+    }
+}

@@ -1,0 +1,61 @@
+@extends('layouts.app')
+@section('title', 'Browse Skill Listings')
+
+@section('content')
+  <section class="wrap">
+    <span class="tag">Find Your Next Exchange</span>
+    <h2>{{ $currentSkill ? $currentSkill->name.' listings' : 'Your next skill starts with a peer.' }}</h2>
+    <p class="mu">Explore what students can share — and what they are looking for. Find something you want to learn, and something you can give in return.</p>
+
+    <form class="toolbar mt" method="GET" action="{{ route('listings.browse') }}" role="search" data-no-loading>
+      @if(! empty($filters['skill']))<input type="hidden" name="skill" value="{{ $filters['skill'] }}">@endif
+      <label class="sr-only" for="q">Search listings</label>
+      <input id="q" name="q" class="inp" value="{{ $filters['q'] ?? '' }}" placeholder="Search skills, topics, students..." maxlength="100">
+      <label class="sr-only" for="category">Category</label>
+      <select id="category" name="category" class="inp" data-autosubmit>
+        <option value="">All categories</option>
+        @foreach($categories as $category)
+          <option value="{{ $category->slug }}" @selected(($filters['category'] ?? '') === $category->slug)>{{ $category->name }}</option>
+        @endforeach
+      </select>
+      <label class="sr-only" for="type">Listing type</label>
+      <select id="type" name="type" class="inp" data-autosubmit>
+        <option value="">Offers &amp; requests</option>
+        <option value="offer" @selected(($filters['type'] ?? '') === 'offer')>Offering to teach</option>
+        <option value="request" @selected(($filters['type'] ?? '') === 'request')>Looking to learn</option>
+      </select>
+      <button class="b by" type="submit"><i class="fa-solid fa-magnifying-glass"></i>Search</button>
+      @if(array_filter($filters))<a class="b" href="{{ route('listings.browse') }}">Clear filters</a>@endif
+      @auth
+        @unless(auth()->user()->isAdmin())
+          <a class="b" href="{{ route('listings.create') }}"><i class="fa-solid fa-plus"></i>Share a skill</a>
+        @endunless
+      @endauth
+    </form>
+
+    <div class="tabs" aria-label="Filter by category">
+      <a href="{{ route('listings.browse', array_filter(['q' => $filters['q'] ?? null, 'type' => $filters['type'] ?? null])) }}" @class(['tab', 'on' => empty($filters['category'])])>All skills</a>
+      @foreach($categories as $category)
+        <a href="{{ route('listings.browse', array_filter(['q' => $filters['q'] ?? null, 'type' => $filters['type'] ?? null, 'category' => $category->slug])) }}"
+           @class(['tab', 'on' => ($filters['category'] ?? '') === $category->slug])>{{ $category->name }}</a>
+      @endforeach
+    </div>
+
+    @if($listings->isEmpty())
+      <x-empty icon="fa-magnifying-glass" title="No listings match your search">
+        Try another keyword or category — or share your own skill!
+        <x-slot:action>
+          <a class="b by" href="{{ auth()->check() ? route('listings.create') : route('register') }}"><i class="fa-solid fa-plus"></i>Share a skill</a>
+        </x-slot:action>
+      </x-empty>
+    @else
+      <div class="mu small">{{ $listings->total() }} {{ \Illuminate\Support\Str::plural('listing', $listings->total()) }} found</div>
+      <div class="grid">
+        @foreach($listings as $listing)
+          <x-listing-card :listing="$listing" />
+        @endforeach
+      </div>
+      {{ $listings->links() }}
+    @endif
+  </section>
+@endsection

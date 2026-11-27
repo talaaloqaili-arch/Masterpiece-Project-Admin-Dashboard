@@ -1,0 +1,34 @@
+@php
+  $me = auth()->user();
+  $pendingReports = \App\Models\Report::where('status', 'pending')->count();
+  $pendingCredits = \App\Models\CreditRequest::where('status', \App\Models\CreditRequest::PENDING)->count();
+  $links = [
+      ['admin.dashboard', 'fa-chart-simple', 'Statistics'],
+      ['admin.users.index', 'fa-users-gear', 'Manage Users'],
+      ['admin.categories.index', 'fa-layer-group', 'Categories'],
+      ['admin.skills.index', 'fa-toolbox', 'Skills'],
+      ['admin.listings.index', 'fa-bullhorn', 'Skill Listings'],
+      ['admin.exchanges.index', 'fa-right-left', 'Exchanges', 'admin.exchanges.show'],
+      ['admin.reports.index', 'fa-flag', 'Reports', null, $pendingReports],
+      ['admin.credits.index', 'fa-coins', 'Credit Requests', null, $pendingCredits],
+      ['admin.settings.edit', 'fa-sliders', 'Platform Settings'],
+  ];
+@endphp
+<aside class="side" aria-label="Admin navigation">
+  <div class="side-user">
+    <x-avatar :user="$me" />
+    <div class="truncate"><b class="truncate">{{ $me->name }}</b><span class="xs mu">Administrator</span></div>
+  </div>
+  <h5>Administration</h5>
+  @foreach($links as $link)
+    @php($active = request()->routeIs($link[0], $link[3] ?? '__none__'))
+    <a href="{{ route($link[0]) }}" @class(['on' => $active]) @if($active) aria-current="page" @endif>
+      <i class="fa-solid {{ $link[1] }}"></i>{{ $link[2] }}
+      @if(! empty($link[4]))<span class="count">{{ $link[4] }}</span>@endif
+    </a>
+  @endforeach
+  <h5>Account</h5>
+  <a href="{{ route('notifications.index') }}" @class(['on' => request()->routeIs('notifications.*')])><i class="fa-solid fa-bell"></i>Notifications</a>
+  <a href="{{ route('settings.edit') }}" @class(['on' => request()->routeIs('settings.*')])><i class="fa-solid fa-gear"></i>Account Settings</a>
+  <a href="{{ route('home') }}"><i class="fa-solid fa-arrow-up-right-from-square"></i>View public site</a>
+</aside>

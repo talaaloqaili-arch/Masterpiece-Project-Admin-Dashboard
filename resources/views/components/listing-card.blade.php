@@ -1,0 +1,45 @@
+@props(['listing', 'match' => null])
+@php
+  $coverImages = [
+    'Laravel & React' => '01_laravel_react.png',
+    'Python essentials — from first lines to a small project' => '02_python_essentials.png',
+    'Design with Figma: wireframe to clickable prototype' => '03_figma_uiux.png',
+    'Content that connects: plan a social campaign' => '04_digital_marketing.png',
+    'Make sense of data with Excel' => '05_excel_data_analysis.png',
+    'Conversational English practice' => '06_english_conversation.png',
+    'Build your first Laravel app' => '07_laravel_app.png',
+    'Looking for a Figma mentor' => '08_figma_mentor.png',
+    'Need help with SEO for my side project' => '09_seo_marketing.png',
+    'Want to learn PHP basics' => '10_php_basics.png',
+    'Teach me Power BI dashboards' => '11_power_bi.png',
+  ];
+  $coverImage = $coverImages[$listing->title] ?? null;
+@endphp
+<article class="card">
+  <div class="listing-cover" aria-hidden="true">
+    @if($coverImage)
+      <img src="{{ asset('images/cards/'.$coverImage) }}" alt="" loading="lazy" decoding="async">
+    @else
+      <i class="fa-solid {{ $listing->skill->category->icon() }}"></i>
+    @endif
+    <span>{{ $listing->skill->category->name }}</span>
+    <b>SkillBridge</b>
+  </div>
+  <div class="cat">
+    <span><i class="fa-solid {{ $listing->skill->category->icon() }}"></i> {{ $listing->skill->category->name }}</span>
+    <x-badge :status="$listing->listing_type">{{ $listing->isOffer() ? 'Offering' : 'Looking for' }}</x-badge>
+  </div>
+  <h3><a href="{{ route('listings.show', $listing) }}">{{ $listing->title }}</a></h3>
+  <p class="mu desc">{{ $listing->description }}</p>
+  <div class="wants"><i class="fa-solid fa-tag"></i> {{ $listing->isOffer() ? 'TEACHES' : 'WANTS TO LEARN' }}: {{ $listing->skill->name }}</div>
+  @if($match === 2)
+    <div class="match-flag"><i class="fa-solid fa-circle-check"></i> Two-way match — they want a skill you know</div>
+  @endif
+  <div class="cf">
+    <div class="um">
+      <x-avatar :user="$listing->user" />
+      <span>{{ $listing->user->name }}<br>{{ $listing->created_at->diffForHumans() }}</span>
+    </div>
+    <a class="b by sm" href="{{ route('listings.show', $listing) }}">View</a>
+  </div>
+</article>

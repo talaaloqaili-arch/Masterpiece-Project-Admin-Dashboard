@@ -1,0 +1,87 @@
+@extends('layouts.dashboard')
+@section('eyebrow', 'Administration')
+@section('title', 'Manage Skills')
+@section('subtitle', 'The skill catalog students choose from. Skills used by listings cannot be deleted.')
+
+@section('content')
+  <div id="skillManager" data-api-url="{{ url('/api/skills') }}">
+    <div id="skillsMessage" class="flash" role="status" aria-live="polite" hidden></div>
+
+    <form class="toolbar" id="skillFilters" method="GET" action="{{ route('admin.skills.index') }}" role="search" data-no-loading>
+      <label class="sr-only" for="skillSearch">Search skills</label>
+      <input id="skillSearch" name="q" class="inp" value="{{ $filters['q'] ?? '' }}" placeholder="Search skills…">
+      <label class="sr-only" for="skillCategoryFilter">Category</label>
+      <select id="skillCategoryFilter" name="category" class="inp">
+        <option value="">All categories</option>
+        @foreach($categories as $category)
+          <option value="{{ $category->id }}" @selected(($filters['category'] ?? '') == $category->id)>{{ $category->name }}</option>
+        @endforeach
+      </select>
+      <button class="b by" type="submit">Filter</button>
+    </form>
+
+    <div class="cols-wide">
+      <section class="panel" aria-labelledby="skillsHeading">
+        <div class="panel-head">
+          <h3 id="skillsHeading"><i class="fa-solid fa-toolbox"></i> Skill catalog</h3>
+          <span id="skillsCount" class="small mu">{{ $skills->total() }} skills</span>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Skill</th><th>Category</th><th>Students</th><th>Listings</th><th class="sr-only">Actions</th></tr></thead>
+            <tbody id="skillsTable">
+              @forelse($skills as $skill)
+                <tr>
+                  <td><b>{{ $skill->name }}</b><br><span class="xs mu">{{ $skill->description ?: $skill->slug }}</span></td>
+                  <td>{{ $skill->category->name }}</td>
+                  <td>{{ $skill->users_count }}</td>
+                  <td>{{ $skill->listings_count }}</td>
+                  <td>
+                    <div class="actions">
+                      <button class="b sm" type="button" aria-label="Edit {{ $skill->name }}" data-edit-skill="{{ $skill->id }}"><i class="fa-solid fa-pen"></i></button>
+                      <button class="b sm b-danger" type="button" aria-label="Delete {{ $skill->name }}" data-delete-skill="{{ $skill->id }}" @disabled($skill->listings_count)><i class="fa-solid fa-trash"></i></button>
+                    </div>
+                  </td>
+                </tr>
+              @empty
+                <tr><td colspan="5" class="mu">No skills found.</td></tr>
+              @endforelse
+            </tbody>
+          </table>
+        </div>
+        <nav id="skillsPagination" class="cluster mt" aria-label="Skills pagination">
+          {{ $skills->links() }}
+        </nav>
+      </section>
+
+      <form id="skillForm" class="panel stack" data-skill-id="{{ $editing?->id ?? '' }}" novalidate>
+        <div class="panel-head"><h3 id="skillFormHeading"><i class="fa-solid {{ $editing ? 'fa-pen' : 'fa-plus' }}"></i> {{ $editing ? 'Edit skill' : 'New skill' }}</h3></div>
+        <div class="field">
+          <label for="skillCategoryId">Category <span class="req">*</span></label>
+          <select id="skillCategoryId" name="category_id" class="inp" required>
+            <option value="">Choose…</option>
+            @foreach($categories as $category)
+              <option value="{{ $category->id }}" @selected((string) old('category_id', $editing?->category_id) === (string) $category->id)>{{ $category->name }}</option>
+            @endforeach
+          </select>
+        </div>
+        <div class="field">
+          <label for="skillName">Name <span class="req">*</span></label>
+          <input id="skillName" name="name" value="{{ old('name', $editing?->name) }}" required maxlength="100" class="inp">
+        </div>
+        <div class="field">
+          <label for="skillDescription">Description</label>
+          <textarea id="skillDescription" name="description" rows="3" maxlength="1000" class="inp">{{ old('description', $editing?->description) }}</textarea>
+        </div>
+        <div class="form-actions">
+          <button class="b" type="button" id="cancelSkillEdit" @if(!$editing) hidden @endif>Cancel edit</button>
+          <button class="b by" type="submit" id="saveSkillButton">{{ $editing ? 'Save changes' : 'Create skill' }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  @push('scripts')
+    <script src="{{ asset('js/admin/skills.js') }}"></script>
+  @endpush
+@endsection
