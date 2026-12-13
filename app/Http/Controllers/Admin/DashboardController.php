@@ -18,8 +18,7 @@ class DashboardController extends Controller
     {
         $byStatus = Exchange::selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
 
-        return view('admin.dashboard', [
-            'stats' => [
+        $stats = [
                 'students' => User::students()->count(),
                 'active_students' => User::students()->active()->count(),
                 'categories' => Category::count(),
@@ -31,11 +30,14 @@ class DashboardController extends Controller
                 'reviews' => Review::count(),
                 'avg_rating' => round((float) Review::avg('rating'), 1),
                 'pending_reports' => Report::where('status', 'pending')->count(),
-            ],
-            'byStatus' => collect(Exchange::STATUSES)->mapWithKeys(fn ($s) => [$s => (int) ($byStatus[$s] ?? 0)]),
-            'topSkills' => Skill::withCount('listings')->orderByDesc('listings_count')->take(5)->get(),
-            'latestUsers' => User::latest()->take(5)->get(),
-            'latestExchanges' => Exchange::with(['requester', 'recipient', 'listing'])->latest()->take(5)->get(),
+            ];
+        $topSkills = Skill::withCount('listings')->orderByDesc('listings_count')->take(5)->get();
+        $latestUsers = User::latest()->take(5)->get();
+        $latestExchanges = Exchange::with(['requester', 'recipient', 'listing'])->latest()->take(5)->get();
+        $byStatus = collect(Exchange::STATUSES)->mapWithKeys(fn ($status) => [
+            $status => (int) ($byStatus[$status] ?? 0),
         ]);
+
+        return view('admin.dashboard', compact('stats', 'byStatus', 'topSkills', 'latestUsers', 'latestExchanges'));
     }
 }

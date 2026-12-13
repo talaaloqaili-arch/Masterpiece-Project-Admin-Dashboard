@@ -2,6 +2,9 @@
 @section('eyebrow', 'Community')
 @section('title', 'Explore Students')
 @section('subtitle', 'Find peers whose strengths match your learning goals.')
+@section('actions')
+  <a class="b by" href="{{ route('students.matches') }}"><i class="fa-solid fa-wand-magic-sparkles"></i>AI Smart Matches</a>
+@endsection
 
 @section('content')
   <form class="toolbar" method="GET" action="{{ route('students.index') }}" role="search" data-no-loading>

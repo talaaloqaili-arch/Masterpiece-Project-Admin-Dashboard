@@ -7,7 +7,18 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AiRoadmap extends Model
 {
-    protected $fillable = ['user_id', 'skill_id', 'title', 'description', 'steps'];
+    protected $fillable = [
+        'user_id',
+        'skill_id',
+        'current_level',
+        'target_level',
+        'hours_per_week',
+        'duration_weeks',
+        'goal',
+        'title',
+        'description',
+        'steps',
+    ];
 
     protected function casts(): array
     {

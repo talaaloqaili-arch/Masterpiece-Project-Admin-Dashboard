@@ -53,7 +53,7 @@ class CreditService
 
         if ($this->balance($lockedLearner) < 1) {
             throw ValidationException::withMessages([
-                'credits' => 'You need at least 1 available credit to schedule a learning session.',
+                'credits' => 'You need at least 1 available credit to request a learning session.',
             ]);
         }
 
@@ -62,7 +62,7 @@ class CreditService
             'exchange_session_id' => $session->id,
             'amount' => -1,
             'type' => CreditTransaction::LEARNING_CHARGE,
-            'description' => 'Learning session scheduled',
+            'description' => 'Learning session request',
         ]);
     }
 
@@ -87,7 +87,7 @@ class CreditService
             'exchange_session_id' => $session->id,
             'amount' => 1,
             'type' => CreditTransaction::LEARNING_REFUND,
-            'description' => 'Learning session cancelled before completion',
+            'description' => 'Learning session request declined or cancelled',
         ]);
     }
 

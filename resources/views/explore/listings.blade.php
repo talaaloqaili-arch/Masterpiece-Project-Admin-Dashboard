@@ -3,11 +3,11 @@
 
 @section('content')
   <section class="wrap">
-    <span class="tag">Find Your Next Exchange</span>
-    <h2>{{ $currentSkill ? $currentSkill->name.' listings' : 'Your next skill starts with a peer.' }}</h2>
-    <p class="mu">Explore what students can share — and what they are looking for. Find something you want to learn, and something you can give in return.</p>
+    <span class="tag" data-reveal="up">Find Your Next Exchange</span>
+    <h2 data-reveal="up" data-reveal-delay="70">{{ $currentSkill ? $currentSkill->name.' listings' : 'Your next skill starts with a peer.' }}</h2>
+    <p class="mu" data-reveal="up" data-reveal-delay="140">Explore what students can share — and what they are looking for. Find something you want to learn, and something you can give in return.</p>
 
-    <form class="toolbar mt" method="GET" action="{{ route('listings.browse') }}" role="search" data-no-loading>
+    <form class="toolbar mt" method="GET" action="{{ route('listings.browse') }}" role="search" data-no-loading data-reveal="up">
       @if(! empty($filters['skill']))<input type="hidden" name="skill" value="{{ $filters['skill'] }}">@endif
       <label class="sr-only" for="q">Search listings</label>
       <input id="q" name="q" class="inp" value="{{ $filters['q'] ?? '' }}" placeholder="Search skills, topics, students..." maxlength="100">
@@ -33,7 +33,7 @@
       @endauth
     </form>
 
-    <div class="tabs" aria-label="Filter by category">
+    <div class="tabs" aria-label="Filter by category" data-reveal="up">
       <a href="{{ route('listings.browse', array_filter(['q' => $filters['q'] ?? null, 'type' => $filters['type'] ?? null])) }}" @class(['tab', 'on' => empty($filters['category'])])>All skills</a>
       @foreach($categories as $category)
         <a href="{{ route('listings.browse', array_filter(['q' => $filters['q'] ?? null, 'type' => $filters['type'] ?? null, 'category' => $category->slug])) }}"
@@ -49,10 +49,10 @@
         </x-slot:action>
       </x-empty>
     @else
-      <div class="mu small">{{ $listings->total() }} {{ \Illuminate\Support\Str::plural('listing', $listings->total()) }} found</div>
+      <div class="mu small" data-reveal="up">{{ $listings->total() }} {{ \Illuminate\Support\Str::plural('listing', $listings->total()) }} found</div>
       <div class="grid">
         @foreach($listings as $listing)
-          <x-listing-card :listing="$listing" />
+          <x-listing-card :listing="$listing" data-reveal="up" data-reveal-delay="{{ min($loop->index * 70, 280) }}" />
         @endforeach
       </div>
       {{ $listings->links() }}

@@ -13,5 +13,12 @@ interface RoadmapGenerator
     /**
      * @return array{title:string, description:string, steps:array<int, array{order:int, title:string, description:string, duration:string, resources:array<int,string>}>}
      */
-    public function generate(Skill $skill, string $level, int $weeks, ?string $goal = null): array;
+    public function generate(
+        Skill $skill,
+        string $currentLevel,
+        string $targetLevel,
+        int $weeks,
+        int $hoursPerWeek,
+        ?string $goal = null,
+    ): array;
 }

@@ -30,6 +30,25 @@
 
   <div class="cols-wide">
     <div class="stack">
+      @php($payment = $exchange->payment)
+      @if($payment)
+        <div class="panel">
+          <div class="panel-head"><h3><i class="fa-solid fa-credit-card"></i> Exchange payment</h3><x-badge :status="$payment->status" /></div>
+          <dl class="kv">
+            <dt>Amount</dt><dd>{{ number_format($payment->amount, $payment->currency === 'JOD' ? 3 : 2) }} {{ $payment->currency }}</dd>
+            <dt>Payment status</dt><dd>{{ ucfirst(str_replace('_', ' ', $payment->status)) }}</dd>
+            <dt>Admin review</dt><dd>{{ ucfirst($payment->admin_review_status) }}</dd>
+          </dl>
+          @if($payment->status !== \App\Models\Payment::PAID && $exchange->requester_id === $me->id)
+            <form method="POST" action="{{ route('payments.checkout', $exchange) }}" class="mt" data-confirm="Proceed to secure Stripe Checkout for {{ number_format($payment->amount, $payment->currency === 'JOD' ? 3 : 2) }} {{ $payment->currency }}?" data-confirm-label="Proceed to payment">
+              @csrf
+              <button class="b by b-block" type="submit"><i class="fa-solid fa-lock"></i>Proceed to Stripe payment</button>
+            </form>
+          @elseif($payment->status === \App\Models\Payment::PAID)
+            <p class="small mu mt">Stripe confirmed this payment. It is awaiting admin review.</p>
+          @endif
+        </div>
+      @endif
       {{-- Overview --}}
       <div class="panel">
         <div class="panel-head">
@@ -84,7 +103,10 @@
               <b>{{ $session->scheduled_at->format('D, M j Y · H:i') }}</b>
               <small>{{ $session->duration_minutes }} min · {{ $session->skill?->name ?? 'General' }}</small>
               @if($session->teacher_id)
-                <small>{{ $session->teacher_id === $me->id ? 'You are teaching' : 'You are learning' }} · {{ $session->teacher_id === $me->id ? '+1 credit after approval' : '-1 credit at scheduling' }}</small>
+                <small>{{ $session->teacher_id === $me->id ? 'You are teaching' : 'You are learning' }}
+                  · {{ $session->teacher_id === $me->id ? 'Provider' : 'Requester' }}
+                  · {{ $session->status === \App\Models\ExchangeSession::PENDING ? 'Awaiting provider decision' : ucfirst($session->status) }}
+                </small>
               @endif
               @if($session->notes)<p class="small mu break" style="white-space:pre-line;margin-top:4px">{{ $session->notes }}</p>@endif
               @if($session->meeting_link)
@@ -103,20 +125,32 @@
                   <span class="badge badge-yellow">Credit {{ $session->creditRequest->status }}</span>
                 @endif
               @endif
-              @can('update', $session)
+              @can('respond', $session)
+                <form method="POST" action="{{ route('sessions.accept', $session) }}" data-confirm="Accept this session request?" data-confirm-label="Accept">
+                  @csrf @method('PATCH')
+                  <button class="b by sm" type="submit"><i class="fa-solid fa-check"></i>Accept</button>
+                </form>
+                <form method="POST" action="{{ route('sessions.reject', $session) }}" data-confirm="Decline this session request?" data-confirm-label="Decline" data-danger>
+                  @csrf @method('PATCH')
+                  <button class="b sm b-danger" type="submit">Decline</button>
+                </form>
+              @endcan
+              @can('complete', $session)
                 <form method="POST" action="{{ route('sessions.complete', $session) }}" data-no-loading>
                   @csrf @method('PATCH')
                   <button class="b sm" type="submit" title="Mark session as done"><i class="fa-solid fa-check"></i>Done</button>
                 </form>
-                <form method="POST" action="{{ route('sessions.cancel', $session) }}" data-confirm="Cancel this session?" data-confirm-label="Cancel session" data-danger>
+              @endcan
+              @can('cancel', $session)
+                <form method="POST" action="{{ route('sessions.cancel', $session) }}" data-confirm="Cancel or withdraw this session?" data-confirm-label="Cancel session" data-danger>
                   @csrf @method('PATCH')
-                  <button class="b sm b-danger" type="submit">Cancel</button>
+                  <button class="b sm b-danger" type="submit">{{ $session->status === \App\Models\ExchangeSession::PENDING ? 'Withdraw' : 'Cancel' }}</button>
                 </form>
               @endcan
             </div>
-            @can('update', $session)
+            @can('edit', $session)
               <details class="inline-edit" style="flex-basis:100%">
-                <summary class="small link"><i class="fa-solid fa-pen"></i> Edit session</summary>
+                <summary class="small link"><i class="fa-solid fa-pen"></i> Edit request</summary>
                 @include('dashboard.exchanges._session-form', ['session' => $session, 'action' => route('sessions.update', $session), 'method' => 'PUT'])
               </details>
             @endcan
@@ -126,10 +160,15 @@
         @endforelse
 
         @can('schedule', $exchange)
-          <details class="inline-edit mt" @if($errors->any() && old('_form') === 'new-session') open @endif>
-            <summary class="b by sm"><i class="fa-solid fa-calendar-plus"></i>Schedule a session</summary>
-            @include('dashboard.exchanges._session-form', ['session' => null, 'action' => route('sessions.store', $exchange), 'method' => 'POST'])
-          </details>
+          @if($skills->isNotEmpty())
+            <details class="inline-edit mt" @if($errors->any() && old('_form') === 'new-session') open @endif>
+              <summary class="b by sm"><i class="fa-solid fa-calendar-plus"></i>Request a session</summary>
+              <p class="small mu mt">Your partner will review the request. One credit is charged now and returned if the request is declined or cancelled.</p>
+              @include('dashboard.exchanges._session-form', ['session' => null, 'action' => route('sessions.store', $exchange), 'method' => 'POST'])
+            </details>
+          @else
+            <p class="mu small mt">Your partner has no active teaching skills available for session requests.</p>
+          @endif
         @else
           @if($s === 'pending')<p class="xs mu mt">Sessions can be scheduled after the request is accepted.</p>@endif
         @endcan
@@ -160,10 +199,10 @@
               @csrf
               <fieldset class="field" style="border:0">
                 <legend class="label">Rate {{ $partner->name }} <span class="req">*</span></legend>
-                <div class="star-input">
+                <div class="skillbridge-rating" role="radiogroup" aria-label="Rate {{ $partner->name }}">
                   @for($i = 5; $i >= 1; $i--)
-                    <input type="radio" id="star{{ $i }}" name="rating" value="{{ $i }}" @checked((int) old('rating') === $i) required>
-                    <label for="star{{ $i }}" title="{{ $i }} star{{ $i > 1 ? 's' : '' }}"><i class="fa-solid fa-star"></i><span class="sr-only">{{ $i }} stars</span></label>
+                    <input type="radio" id="review-{{ $exchange->id }}-star{{ $i }}" name="rating" value="{{ $i }}" aria-label="{{ $i }} star{{ $i > 1 ? 's' : '' }}" @checked((int) old('rating') === $i) required>
+                    <label for="review-{{ $exchange->id }}-star{{ $i }}" title="{{ $i }} star{{ $i > 1 ? 's' : '' }}"><span class="sr-only">{{ $i }} stars</span></label>
                   @endfor
                 </div>
                 <x-error name="rating" />

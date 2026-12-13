@@ -13,13 +13,12 @@ class ExchangeController extends Controller
     {
         $filters = $request->validate(['status' => ['nullable', Rule::in(Exchange::STATUSES)]]);
 
-        return view('admin.exchanges.index', [
-            'exchanges' => Exchange::with(['listing', 'requester', 'recipient'])
+        $exchanges = Exchange::with(['listing', 'requester', 'recipient'])
                 ->withCount(['sessions', 'messages'])
                 ->when($filters['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
-                ->latest()->paginate(15)->withQueryString(),
-            'filters' => $filters,
-        ]);
+                ->latest()->paginate(15)->withQueryString();
+
+        return view('admin.exchanges.index', compact('exchanges', 'filters'));
     }
 
     /** Moderation view. Message contents stay private; only counts are shown. */

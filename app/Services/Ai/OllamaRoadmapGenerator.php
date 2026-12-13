@@ -9,13 +9,21 @@ use RuntimeException;
 /** Uses a local Ollama model (same provider as the original SkillBridge frontend). */
 class OllamaRoadmapGenerator implements RoadmapGenerator
 {
-    public function generate(Skill $skill, string $level, int $weeks, ?string $goal = null): array
+    public function generate(
+        Skill $skill,
+        string $currentLevel,
+        string $targetLevel,
+        int $weeks,
+        int $hoursPerWeek,
+        ?string $goal = null,
+    ): array
     {
         $prompt = implode("\n", [
-            "Create a learning roadmap for the skill \"{$skill->name}\" for a {$level} learner over {$weeks} weeks.",
+            "Create a practical learning roadmap for \"{$skill->name}\" that takes a {$currentLevel} learner to {$targetLevel} over {$weeks} weeks.",
+            "The learner can study {$hoursPerWeek} hours per week. Keep the plan realistic for this time budget.",
             $goal ? "The learner's goal: {$goal}" : '',
             'Respond with JSON only, matching: {"title": string, "description": string, "steps": [{"order": int, "title": string, "description": string, "duration": string, "resources": [string]}]}.',
-            'Use between 4 and 8 steps, ordered from first to last.',
+            'Use between 4 and 8 ordered steps. Include practice and a measurable outcome for the target level.',
         ]);
 
         $response = Http::connectTimeout(5)
@@ -25,6 +33,7 @@ class OllamaRoadmapGenerator implements RoadmapGenerator
                 'messages' => [['role' => 'user', 'content' => $prompt]],
                 'format' => 'json',
                 'stream' => false,
+                'keep_alive' => (string) config('services.ollama.keep_alive', '30m'),
             ]);
 
         if ($response->failed()) {

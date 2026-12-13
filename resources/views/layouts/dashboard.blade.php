@@ -29,8 +29,16 @@
       </main>
     </div>
 
+    @include('chatbot.widget')
+    @if(!auth()->user()->isAdmin())
+      @include('partials.cookie-consent')
+    @endif
     <dialog id="dlg" aria-modal="true"></dialog>
-    <script src="{{ asset('js/skillbridge.js') }}"></script>
+    <script src="{{ asset('js/skillbridge.js') }}?v={{ filemtime(public_path('js/skillbridge.js')) }}" onerror="document.documentElement.classList.remove('js')"></script>
+    <script src="{{ asset('js/chatbot-widget.js') }}?v={{ filemtime(public_path('js/chatbot-widget.js')) }}"></script>
+    @if(!auth()->user()->isAdmin())
+      <script src="{{ asset('js/cookie-consent.js') }}?v={{ filemtime(public_path('js/cookie-consent.js')) }}"></script>
+    @endif
     @if(auth()->user()->isAdmin())
       <script src="{{ asset('js/admin/api.js') }}"></script>
     @endif

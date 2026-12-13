@@ -6,14 +6,17 @@ use App\Models\Category;
 use App\Models\Exchange;
 use App\Models\SkillListing;
 use App\Models\User;
+use Inertia\Inertia;
 
 class PageController extends Controller
 {
     public function home()
     {
+        $popular = SkillListing::active()->with(['user', 'skill.category'])
+            ->whereHas('user', fn ($q) => $q->active())->latest()->take(4)->get();
+
         return view('pages.home', [
-            'popular' => SkillListing::active()->with(['user', 'skill.category'])
-                ->whereHas('user', fn ($q) => $q->active())->latest()->take(4)->get(),
+            'popular' => $popular,
             'categories' => Category::withCount('skills')->orderBy('name')->get(),
             'stats' => [
                 'students' => User::students()->active()->count(),
@@ -25,12 +28,17 @@ class PageController extends Controller
 
     public function about()
     {
-        return view('pages.about');
+        return Inertia::render('About');
+    }
+
+    public function privacy()
+    {
+        return view('pages.privacy');
     }
 
     public function how()
     {
-        return view('pages.how');
+        return Inertia::render('HowItWorks');
     }
 
     public function assistant()

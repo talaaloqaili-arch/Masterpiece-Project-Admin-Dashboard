@@ -22,7 +22,11 @@ class Exchange extends Model
 
     public const REJECTED = self::CANCELLED;
 
-    public const STATUSES = [self::PENDING, self::ACTIVE, self::COMPLETED, self::CANCELLED];
+    public const PENDING_ADMIN_REVIEW = 'pending_admin_review';
+
+    public const APPROVED = 'approved';
+
+    public const STATUSES = [self::PENDING, self::ACTIVE, self::COMPLETED, self::CANCELLED, self::PENDING_ADMIN_REVIEW, self::APPROVED];
 
     protected $fillable = [
         'listing_id', 'requester_id', 'recipient_id', 'offered_skill_id',
@@ -77,6 +81,11 @@ class Exchange extends Model
     public function reviews(): HasMany
     {
         return $this->hasMany(Review::class);
+    }
+
+    public function payment(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(Payment::class);
     }
 
     public function scopeInvolving(Builder $query, User $user): Builder

@@ -5,11 +5,11 @@
   <section class="wrap">
     <span class="tag">Local Ollama AI</span>
     <h2>Your learning assistant.</h2>
-    <p class="mu">Ask about programming, design, or learning strategies. Prompts are sent only to Ollama running on this computer — nothing is stored by SkillBridge.</p>
+    <p class="mu">Ask about programming, design, or learning strategies. This learning chat uses the configured Ollama server and is not saved. The floating support chatbot keeps its own conversation history.</p>
 
     <div class="panel ai-settings">
       <div class="field">
-        <label for="aiModel">Ollama model</label>
+        <label for="aiModel">Smart Assistant</label>
         <input id="aiModel" class="inp" autocomplete="off">
       </div>
       <button class="b" type="button" id="saveModel">Save model</button>

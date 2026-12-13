@@ -4,7 +4,35 @@
 @section('subtitle', 'A live overview of the SkillBridge community.')
 
 @section('content')
-  <div id="adminDashboard" data-api-url="{{ url('/api/dashboard') }}">
+  @php
+    $statusChartColors = [
+      \App\Models\Exchange::PENDING => 'var(--y)',
+      \App\Models\Exchange::ACTIVE => 'var(--blue)',
+      \App\Models\Exchange::COMPLETED => 'var(--ok)',
+      \App\Models\Exchange::CANCELLED => 'var(--bad)',
+    ];
+    $statusTotal = (int) $byStatus->sum();
+    $statusSegments = [];
+    $statusSegmentStart = 0;
+    if ($statusTotal > 0) {
+      foreach ($byStatus as $status => $count) {
+        $count = (int) $count;
+        if ($count < 1) continue;
+        $statusSegmentEnd = $statusSegmentStart + ($count / $statusTotal * 100);
+        $statusSegments[] = ($statusChartColors[$status] ?? 'var(--navy)')." {$statusSegmentStart}% {$statusSegmentEnd}%";
+        $statusSegmentStart = $statusSegmentEnd;
+      }
+    }
+    $statusChartBackground = $statusSegments
+      ? 'conic-gradient('.implode(', ', $statusSegments).')'
+      : 'conic-gradient(var(--bd) 0% 100%)';
+    $maxTopSkillListings = max(1, (int) $topSkills->max('listings_count'));
+  @endphp
+
+  <div id="adminDashboard"
+       data-api-url="{{ url('/api/dashboard') }}"
+       data-initial-statuses='@json($byStatus)'
+       data-initial-top-skills='@json($topSkills->map->only(["name", "listings_count"])->values())'>
     <div id="dashboardMessage" class="flash" role="status" aria-live="polite" hidden></div>
     <div class="stats">
       <x-stat icon="fa-user-graduate" label="Students ({{ $stats['active_students'] }} active)" :value="$stats['students']" :href="route('admin.users.index')" data-stat-key="students" data-stat-label="Students" data-stat-active-key="active_students" />
@@ -19,26 +47,40 @@
 
     <div class="cols">
       <div class="panel">
-        <div class="panel-head"><h3><i class="fa-solid fa-chart-bar"></i> Exchanges by status</h3></div>
-        @php($max = max(1, $byStatus->max()))
-        <div class="bars" id="dashboardStatuses">
-          @foreach($byStatus as $status => $count)
-            <div class="bar-row">
-              <span class="strong" style="text-transform:capitalize">{{ $status }}</span>
-              <div class="bar-track" role="img" aria-label="{{ $status }}: {{ $count }}"><div class="bar-fill" style="width: {{ round($count / $max * 100) }}%"></div></div>
-              <span class="strong" style="text-align:right">{{ $count }}</span>
+        <div class="panel-head"><h3><i class="fa-solid fa-chart-pie"></i> Exchanges by status</h3></div>
+        <div class="dashboard-chart-wrap">
+          <div class="dashboard-status-fallback" data-dashboard-chart-fallback>
+            <div class="dashboard-donut" style="background: {{ $statusChartBackground }}" role="img" aria-label="{{ $statusTotal }} exchanges">
+              <div><strong>{{ $statusTotal }}</strong><span>Exchanges</span></div>
             </div>
-          @endforeach
+            <ul class="dashboard-chart-legend">
+              @foreach($byStatus as $status => $count)
+                <li>
+                  <span class="dashboard-chart-legend-dot" style="background: {{ $statusChartColors[$status] ?? 'var(--navy)' }}"></span>
+                  <span>{{ ucfirst($status) }}</span>
+                  <strong>{{ $count }}</strong>
+                </li>
+              @endforeach
+            </ul>
+          </div>
+          <canvas id="dashboardStatuses" role="img" aria-label="Exchanges grouped by status" hidden></canvas>
         </div>
       </div>
       <div class="panel">
         <div class="panel-head"><h3><i class="fa-solid fa-fire"></i> Most listed skills</h3></div>
-        <div id="dashboardTopSkills">
-          @forelse($topSkills as $skill)
-            <div class="list-item"><div class="grow"><b>{{ $skill->name }}</b></div><span class="badge badge-yellow">{{ $skill->listings_count }} {{ \Illuminate\Support\Str::plural('listing', $skill->listings_count) }}</span></div>
-          @empty
-            <p class="mu small">No skills yet.</p>
-          @endforelse
+        <div class="dashboard-chart-wrap">
+          <div class="dashboard-skill-fallback" data-dashboard-chart-fallback>
+            @forelse($topSkills as $skill)
+              <div class="dashboard-skill-row">
+                <span class="dashboard-skill-name">{{ $skill->name }}</span>
+                <span class="dashboard-skill-track"><span style="width: {{ round($skill->listings_count / $maxTopSkillListings * 100) }}%"></span></span>
+                <strong>{{ $skill->listings_count }}</strong>
+              </div>
+            @empty
+              <p class="mu small">No skills yet.</p>
+            @endforelse
+          </div>
+          <canvas id="dashboardTopSkills" role="img" aria-label="Most listed skills by listing count" hidden></canvas>
         </div>
       </div>
     </div>
@@ -73,6 +115,6 @@
   </div>
 
   @push('scripts')
-    <script src="{{ asset('js/admin/dashboard.js') }}"></script>
+    <script src="{{ asset('js/admin/dashboard.js') }}?v={{ filemtime(public_path('js/admin/dashboard.js')) }}"></script>
   @endpush
 @endsection

@@ -113,7 +113,8 @@ Every table has `id` (bigint, PK) and `created_at` / `updated_at` timestamps.
 | **skills** | category_id, name, description? | FK category → **RESTRICT**; slug is computed in Eloquent. |
 | **user_skill_listings** | user_id, skill_id, proficiency_level?, title, description?, listing_type, status, day_of_week, start_time, end_time, timezone? | Replaces `user_skills`, `user_availabilities`, and `skill_listings`; indexes (user_id, skill_id), (listing_type, status). |
 | **exchanges** | listing_id, requester_id, recipient_id, offered_skill_id, message?, status, started_at?, completed_at? | FKs listing/requester/recipient → CASCADE; offered_skill → RESTRICT. |
-| **exchange_sessions** | exchange_id, skill_id, teacher_id?, learner_id?, scheduled_at, duration_minutes, status, meeting_link?, notes? | FK exchange → CASCADE; skill → RESTRICT; teacher/learner → SET NULL. |
+| **exchange_sessions** | exchange_id, skill_id, teacher_id?, learner_id?, requested_by_id?, scheduled_at, duration_minutes, status, meeting_link?, notes? | Status: pending, accepted, rejected, cancelled, completed; historical scheduled rows migrate to accepted. Exchange → CASCADE; skill → RESTRICT; participant/requester → SET NULL. |
+| **exchange_session_admin_actions** | exchange_session_id, admin_id?, from_status, to_status, reason | Admin status changes require a reason and are retained for audit; session → CASCADE, admin → SET NULL. |
 | **messages** | exchange_id, sender_id, message, read_at? | FKs → CASCADE; index (exchange_id, created_at). |
 | **reviews** | exchange_id, reviewer_id, reviewee_id, rating `int`, comment? | Rating validated 1–5; **UNIQUE (exchange_id, reviewer_id, reviewee_id)**. |
 | **reports** | reporter_id, reportable_type, reportable_id, reason, description?, status | FK reporter → CASCADE; polymorphic index. |
@@ -187,7 +188,8 @@ Lazy loading is disabled outside production (`Model::preventLazyLoading`), which
 - **`ExchangeService`**
   - `request()`: rejects your own listing, inactive listings and duplicate open requests; creates the exchange in a transaction; notifies the owner.
   - `accept()`, `reject()`, `complete()`, `cancel()`: status guards; `complete()` and `cancel()` also update sessions inside a transaction.
-  - `scheduleSession()`, `updateSession()`, `sendMessage()`, `markMessagesRead()`.
+  - `requestSession()`, `updateSession()`, `acceptSession()`, `rejectSession()`, `cancelSession()`, `completeSession()`, `adminUpdateSession()`.
+  - Session requests validate the provider's active skill offers, charge one learning credit, and prevent accepted-session overlaps for either participant.
   - `review()`: only on completed exchanges; prevents duplicates.
 - **`MatchService`**: recommended listings (they teach what I want), scored higher for two-way matches; complementary student IDs.
 - **`PlatformSettings`**: reads and writes platform settings through the `Setting` model.
@@ -199,6 +201,8 @@ Lazy loading is disabled outside production (`Model::preventLazyLoading`), which
 | `ExploreController` | Explore Skills (catalog by category), Browse Listings (search + category/skill/type filters, pagination), Listing detail + request form |
 | `Auth\RegisterController` / `LoginController` | Registration (always creates `student`), login with rate limiting (5 attempts/min), logout |
 | `DashboardController` | Overview stats, upcoming sessions, pending requests, recommendations, notifications |
+| `User\SessionController` | Participant-only session requests, decisions, cancellation, completion, and private session history |
+| `Admin\SessionController` | Session moderation; every status change requires a reason and creates an audit record |
 | `ProfileController` | Name, bio, photo upload/removal |
 | `UserSkillController` | My Skills / Skills I Want to Learn (add, change level, remove) |
 | `AvailabilityController` | Weekly availability derived from merged listing rows; edits link to listing forms |
@@ -295,10 +299,12 @@ API resource route names use the `api.` prefix to avoid collisions with web rout
 1. A student finds a listing (Browse Listings, Explore Skills, Recommended, or Explore Students).
 2. On the listing page they choose a skill to offer in return and write a message, then **Send request**. This creates an exchange with `status = pending`, and the owner gets an `ExchangeRequested` notification.
 3. The owner opens **Exchange Requests** and chooses **Accept** (status becomes `active` and `started_at` is set) or **Decline** (`rejected`). The requester gets `ExchangeResponded`.
-4. Either participant can **schedule sessions** (date, duration, skill focus, meeting link, notes), then edit, cancel or mark them done. The other participant gets `SessionScheduled`.
-5. The participants chat in **Messages**. Each message sends a `NewMessage` notification, and opening a thread marks it as read.
-6. Either participant can **mark the exchange completed** (`completed_at` is set, past sessions are marked completed) or **cancel** it (scheduled sessions are cancelled). The other participant gets `ExchangeStatusChanged`.
-7. After completion, each participant can leave **one review** (1–5 stars plus a comment). Duplicates are blocked both by the service and by the unique index.
+4. The learner requests a session by choosing an active skill offer from the other student, a date and duration, and optionally adding a message. One learning credit is charged and the request starts as `pending`; the provider gets a `SessionScheduled` notification.
+5. The provider can accept or reject a pending request. Rejection, learner withdrawal, and cancellation refund the credit. Accepted sessions cannot overlap either participant's other accepted sessions; either participant can cancel before the session starts or mark it completed once it has started.
+6. Each participant sees their upcoming and past sessions. Session routes and exchange details are restricted to exchange participants. Admins can review and transition sessions, with a required reason and an audit record for each action.
+7. The participants chat in **Messages**. Each message sends a `NewMessage` notification, and opening a thread marks it as read.
+8. Either participant can **mark the exchange completed** (`completed_at` is set, past accepted sessions are marked completed, and pending session requests are cancelled/refunded) or **cancel** it (pending and accepted sessions are cancelled/refunded). The other participant gets `ExchangeStatusChanged`.
+9. After completion, each participant can leave **one review** (1–5 stars plus a comment). Duplicates are blocked both by the service and by the unique index.
 
 **Listings:** create an offer or request, edit it, activate/deactivate it, delete it (blocked while exchanges are open). Admins can cap the number of active listings per student.
 

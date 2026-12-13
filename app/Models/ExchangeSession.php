@@ -9,17 +9,23 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class ExchangeSession extends Model
 {
-    public const SCHEDULED = 'scheduled';
+    public const PENDING = 'pending';
 
-    public const COMPLETED = 'completed';
+    public const ACCEPTED = 'accepted';
+
+    public const REJECTED = 'rejected';
 
     public const CANCELLED = 'cancelled';
 
-    public const STATUSES = [self::SCHEDULED, self::COMPLETED, self::CANCELLED];
+    public const COMPLETED = 'completed';
+
+    public const SCHEDULED = self::ACCEPTED;
+
+    public const STATUSES = [self::PENDING, self::ACCEPTED, self::REJECTED, self::CANCELLED, self::COMPLETED];
 
     protected $fillable = [
         'exchange_id', 'skill_id', 'teacher_id', 'learner_id', 'scheduled_at',
-        'duration_minutes', 'status', 'meeting_link', 'notes',
+        'requested_by_id', 'duration_minutes', 'status', 'meeting_link', 'notes',
     ];
 
     protected function casts(): array
@@ -45,6 +51,16 @@ class ExchangeSession extends Model
     public function learner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'learner_id');
+    }
+
+    public function requestedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'requested_by_id');
+    }
+
+    public function adminActions(): HasMany
+    {
+        return $this->hasMany(ExchangeSessionAdminAction::class)->latest();
     }
 
     public function creditRequest(): HasOne

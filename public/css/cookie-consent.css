@@ -1,0 +1,311 @@
+/* From Uiverse.io by ilkhoeri - https://uiverse.io/ilkhoeri/thin-bobcat-83
+MIT License, Copyright (c) ilkhoeri (ilkhoeri) */
+.sb-cookie,
+.sb-cookie * {
+  box-sizing: border-box;
+}
+
+.sb-cookie[hidden],
+.sb-cookie [hidden] {
+  display: none !important;
+}
+
+.sb-cookie {
+  --cookie-brand: var(--dk, #001830);
+  --cookie-accent: var(--y, #e5b000);
+  --cookie-accent-hover: var(--yh, #cc9900);
+  --cookie-text: var(--tx, #102033);
+  --cookie-muted: var(--mu, #657487);
+  --cookie-border: var(--bd, #e3e9f0);
+  position: fixed;
+  z-index: 1190;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  left: max(18px, env(safe-area-inset-left));
+  width: min(300px, calc(100vw - 36px));
+  max-height: calc(100dvh - 24px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-top: 24px;
+  color: var(--cookie-text);
+  font-family: inherit;
+}
+
+.sb-cookie__card {
+  position: relative;
+  overflow: visible;
+  padding: 34px 22px 20px;
+  border: 1px solid var(--cookie-border);
+  border-radius: 16px;
+  background: var(--bg, #fff);
+  box-shadow: var(--shadow, 0 2px 6px rgba(60, 64, 67, .2));
+  animation: sb-cookie-enter .28s ease-out both;
+}
+
+.sb-cookie__illustration {
+  position: absolute;
+  top: -23px;
+  left: 50%;
+  display: block;
+  width: 65px;
+  height: 46px;
+  transform: translateX(-50%);
+}
+
+.sb-cookie__illustration svg {
+  display: block;
+  width: 65px;
+  height: 46px;
+}
+
+.sb-cookie__title {
+  margin: 0 0 9px;
+  color: var(--cookie-brand);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.sb-cookie__description {
+  margin: 0 0 13px;
+  color: var(--cookie-text);
+  font-size: 12.5px;
+  line-height: 1.55;
+  text-align: justify;
+}
+
+.sb-cookie__description a {
+  color: var(--navy, var(--cookie-brand));
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color .18s ease;
+}
+
+.sb-cookie__description a:hover {
+  color: var(--yh, #cc9900);
+}
+
+.sb-cookie__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sb-cookie__text-button,
+.sb-cookie__accept {
+  min-height: 36px;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color .18s ease, background-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.sb-cookie__text-button {
+  padding: 6px 0;
+  background: transparent;
+  color: var(--cookie-muted);
+  text-align: left;
+}
+
+.sb-cookie__text-button:hover {
+  color: var(--navy, var(--cookie-brand));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sb-cookie__accept {
+  flex: 0 0 auto;
+  padding: 8px 22px;
+  border-radius: 8px;
+  background: var(--cookie-accent);
+  color: var(--cookie-brand);
+}
+
+.sb-cookie__accept:hover {
+  background: var(--cookie-accent-hover);
+  color: var(--cookie-brand);
+  transform: translateY(-1px);
+}
+
+.sb-cookie__text-button:focus-visible,
+.sb-cookie__accept:focus-visible,
+.sb-cookie__preference-label input:focus-visible {
+  outline: 3px solid var(--cookie-accent);
+  outline-offset: 3px;
+}
+
+.sb-cookie__preference {
+  display: grid;
+  gap: 10px;
+  margin: 13px 0 16px;
+}
+
+.sb-cookie__preference-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--cookie-border);
+  border-radius: 10px;
+  background: var(--alt, #f5f7fa);
+  cursor: pointer;
+}
+
+.sb-cookie__preference-label input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--cookie-accent);
+}
+
+.sb-cookie__preference-label span {
+  display: grid;
+  gap: 3px;
+}
+
+.sb-cookie__preference-label strong {
+  color: var(--cookie-brand);
+  font-size: 12px;
+}
+
+.sb-cookie__preference-label small {
+  color: var(--cookie-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.sb-cookie__actions--preferences {
+  justify-content: space-between;
+}
+
+.sb-cookie__status {
+  min-height: 16px;
+  margin: 8px 0 0;
+  color: #9b2c2c;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.cookie-footer-settings {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cookie-footer-settings:hover {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.side-cookie-settings {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 9px 10px;
+  border: 0;
+  border-top: 1px solid var(--bd);
+  border-radius: 0;
+  background: transparent;
+  color: var(--mu);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.side-cookie-settings i {
+  width: 18px;
+  color: #aab8c8;
+  text-align: center;
+}
+
+.side-cookie-settings:hover {
+  background: var(--bg);
+  color: var(--tx);
+}
+
+:root[data-theme="dark"] .side-cookie-settings,
+:root:not([data-theme="light"]) .side-cookie-settings {
+  color: #c3ceda;
+}
+
+:root[data-theme="dark"] .side-cookie-settings:hover,
+:root:not([data-theme="light"]) .side-cookie-settings:hover {
+  color: #fff;
+}
+
+.sb-cookie-policy {
+  max-width: 860px;
+  padding-top: 48px;
+  padding-bottom: 72px;
+}
+
+.sb-cookie-policy h1 {
+  margin: 10px 0 16px;
+}
+
+.sb-cookie-policy .panel {
+  margin-top: 20px;
+  padding: 22px;
+}
+
+.sb-cookie-policy .panel h2 {
+  margin-bottom: 8px;
+  font-size: 17px;
+}
+
+.sb-cookie-policy .panel p {
+  margin: 0;
+  line-height: 1.65;
+}
+
+@keyframes sb-cookie-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 480px) {
+  .sb-cookie {
+    bottom: max(84px, calc(72px + env(safe-area-inset-bottom)));
+    left: max(12px, env(safe-area-inset-left));
+    width: min(300px, calc(100vw - 24px));
+    max-height: calc(100dvh - 100px);
+  }
+
+  .sb-cookie__card {
+    padding-right: 18px;
+    padding-left: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-cookie__card {
+    animation: none;
+  }
+
+  .sb-cookie__text-button,
+  .sb-cookie__accept,
+  .sb-cookie__description a {
+    transition: none;
+  }
+}

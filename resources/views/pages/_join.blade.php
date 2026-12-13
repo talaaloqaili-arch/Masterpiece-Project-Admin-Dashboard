@@ -1,4 +1,4 @@
-<div class="join">
+<div class="join" data-reveal="up">
   <div style="font-size:28px"><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--y)"></i></div>
   <h2 style="margin-top:10px">Your next chapter starts with a skill.</h2>
   <p class="mu">Bring what you know. Discover what you can become. Find your people at {{ $platform['site_name'] }}.</p>

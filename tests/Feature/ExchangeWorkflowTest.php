@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Exchange;
+use App\Models\ExchangeSession;
 use App\Models\Notification;
 use App\Models\Skill;
 use App\Models\SkillListing;
@@ -62,24 +63,31 @@ class ExchangeWorkflowTest extends TestCase
 
         // 6. Schedule a session.
         $this->actingAs($this->requester)->post(route('sessions.store', $exchange), [
+            'skill_id' => $this->listing->skill_id,
             'scheduled_at' => now()->addDays(2)->format('Y-m-d H:i'),
             'duration_minutes' => 60,
-            'session_role' => 'learning',
             'meeting_link' => 'https://meet.example.com/abc',
             'notes' => 'First session',
         ])->assertSessionHasNoErrors();
         $session = $exchange->sessions()->firstOrFail();
+        $this->assertSame(ExchangeSession::PENDING, $session->status);
         $this->assertDatabaseHas('notifications', ['user_id' => $this->owner->id, 'type' => 'SessionScheduled']);
         $this->actingAs($this->requester)->get(route('exchanges.show', $exchange))
             ->assertOk()->assertSee('You are learning');
 
-        // Edit and cancel the session.
-        $this->actingAs($this->owner)->put(route('sessions.update', $session), [
-            'scheduled_at' => now()->addDays(3)->format('Y-m-d H:i'), 'duration_minutes' => 90,
+        // The learner can update the proposal before the provider decides.
+        $this->actingAs($this->requester)->put(route('sessions.update', $session), [
+            'skill_id' => $this->listing->skill_id,
+            'scheduled_at' => now()->addDays(3)->format('Y-m-d H:i'),
+            'duration_minutes' => 90,
         ])->assertSessionHasNoErrors();
         $this->assertSame(90, $session->fresh()->duration_minutes);
+        $this->actingAs($this->owner)->patch(route('sessions.accept', $session))->assertRedirect();
+        $this->assertSame(ExchangeSession::ACCEPTED, $session->fresh()->status);
+
+        // Either participant can cancel an accepted session before its start.
         $this->actingAs($this->owner)->patch(route('sessions.cancel', $session))->assertRedirect();
-        $this->assertSame('cancelled', $session->fresh()->status);
+        $this->assertSame(ExchangeSession::CANCELLED, $session->fresh()->status);
 
         // 7. Messaging between participants.
         $this->actingAs($this->requester)->post(route('messages.store', $exchange), ['message' => 'See you soon!'])->assertRedirect();
@@ -96,6 +104,10 @@ class ExchangeWorkflowTest extends TestCase
         $this->assertSame(Exchange::COMPLETED, $exchange->fresh()->status);
         $this->assertDatabaseHas('notifications', ['user_id' => $this->requester->id, 'type' => 'ExchangeStatusChanged']);
 
+        $this->actingAs($this->requester)->get(route('exchanges.show', $exchange))
+            ->assertOk()
+            ->assertSee('class="skillbridge-rating"', false)
+            ->assertSee('name="rating" value="5"', false);
         $this->actingAs($this->requester)->post(route('reviews.store', $exchange), ['rating' => 6])->assertSessionHasErrors('rating');
         $this->actingAs($this->requester)->post(route('reviews.store', $exchange), ['rating' => 0])->assertSessionHasErrors('rating');
         $this->actingAs($this->requester)->post(route('reviews.store', $exchange), ['rating' => 5, 'comment' => 'Great teacher'])->assertSessionHasNoErrors();
@@ -152,7 +164,9 @@ class ExchangeWorkflowTest extends TestCase
         $this->actingAs($outsider)->get(route('messages.index', ['exchange' => $exchange->id]))->assertForbidden();
         $this->actingAs($outsider)->post(route('messages.store', $exchange), ['message' => 'hi'])->assertForbidden();
         $this->actingAs($outsider)->post(route('sessions.store', $exchange), [
-            'scheduled_at' => now()->addDay()->format('Y-m-d H:i'), 'duration_minutes' => 30, 'session_role' => 'learning',
+            'skill_id' => $this->listing->skill_id,
+            'scheduled_at' => now()->addDay()->format('Y-m-d H:i'),
+            'duration_minutes' => 30,
         ])->assertForbidden();
         $this->actingAs($outsider)->patch(route('exchanges.complete', $exchange))->assertForbidden();
         $this->actingAs($outsider)->patch(route('exchanges.cancel', $exchange))->assertForbidden();
@@ -167,13 +181,17 @@ class ExchangeWorkflowTest extends TestCase
     {
         $pending = $this->requestExchange();
         $this->actingAs($this->owner)->post(route('sessions.store', $pending), [
-            'scheduled_at' => now()->addDay()->format('Y-m-d H:i'), 'duration_minutes' => 30, 'session_role' => 'learning',
+            'skill_id' => $this->listing->skill_id,
+            'scheduled_at' => now()->addDay()->format('Y-m-d H:i'),
+            'duration_minutes' => 30,
         ])->assertForbidden();
 
         $pending->update(['status' => Exchange::ACTIVE]);
         $this->actingAs($this->owner)->post(route('sessions.store', $pending), [
-            'scheduled_at' => now()->subDay()->format('Y-m-d H:i'), 'duration_minutes' => 5,
-            'session_role' => 'learning', 'meeting_link' => 'javascript:alert(1)',
+            'skill_id' => $this->listing->skill_id,
+            'scheduled_at' => now()->subDay()->format('Y-m-d H:i'),
+            'duration_minutes' => 5,
+            'meeting_link' => 'javascript:alert(1)',
         ])->assertSessionHasErrors(['scheduled_at', 'duration_minutes', 'meeting_link']);
     }
 

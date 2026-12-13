@@ -70,25 +70,37 @@ class PagesRenderTest extends TestCase
             ->assertSee('alt="SkillBridge"', false);
     }
 
-    public function test_home_navigation_scrolls_to_landing_sections(): void
+    public function test_public_navigation_uses_named_routes_and_marks_the_current_page(): void
+    {
+        $listing = SkillListing::active()->firstOrFail();
+        $pages = [
+            ['/', 'home', 'Home'],
+            ['/explore', 'explore.skills', 'Explore Skills'],
+            ['/listings', 'listings.browse', 'Browse Listings'],
+            ['/listings/'.$listing->id, 'listings.browse', 'Browse Listings'],
+            ['/how-it-works', 'how', 'How It Works'],
+        ];
+
+        foreach ($pages as [$path, $routeName, $label]) {
+            $html = $this->get($path)->assertOk()->getContent();
+            $activeLink = '~href="'.preg_quote(route($routeName), '~').'" class="on"\s+aria-current="page"\s*>\s*'.preg_quote($label, '~').'</a>~';
+            $this->assertSame(1, preg_match($activeLink, $html));
+            $this->assertSame(1, substr_count($html, 'aria-current="page"'));
+        }
+    }
+
+    public function test_home_landing_sections_remain_available(): void
     {
         $this->get('/')
             ->assertOk()
-            ->assertSee('href="#top"', false)
-            ->assertSee('href="#explore"', false)
             ->assertSee('href="#listings"', false)
             ->assertSee('href="#how-it-works"', false)
-            ->assertSee('href="#about"', false)
             ->assertSee('id="top"', false)
             ->assertSee('id="explore"', false)
             ->assertSee('id="listings"', false)
             ->assertSee('id="how-it-works"', false)
             ->assertSee('id="about"', false);
 
-        $this->get('/about')
-            ->assertOk()
-            ->assertSee('href="'.route('explore.skills').'"', false)
-            ->assertSee('href="'.route('listings.browse').'"', false);
     }
 
     public function test_listing_cards_use_the_matching_cover_images(): void
@@ -136,6 +148,21 @@ class PagesRenderTest extends TestCase
             ->assertSee('aria-label="Credit balance: 1"', false);
     }
 
+    public function test_demo_data_populates_student_requests_and_admin_credit_review(): void
+    {
+        $maya = User::where('email', 'maya@skillbridge.test')->firstOrFail();
+        $this->actingAs($maya)->get('/dashboard')
+            ->assertOk()
+            ->assertSee('Leo Nasser')
+            ->assertSee('Python essentials');
+
+        $admin = User::where('email', 'admin@skillbridge.test')->firstOrFail();
+        $this->actingAs($admin)->get('/admin/credits')
+            ->assertOk()
+            ->assertSee('Lina Mansour')
+            ->assertSee('Credit Requests');
+    }
+
     public function test_every_seeded_student_can_open_their_dashboard_pages(): void
     {
         foreach (User::students()->get() as $student) {
@@ -160,8 +187,8 @@ class PagesRenderTest extends TestCase
             $this->actingAs($admin)->get($url)->assertOk();
         }
 
-        // Admin visiting the student dashboard is redirected to the admin dashboard.
-        $this->actingAs($admin)->get('/dashboard')->assertRedirect(route('admin.dashboard'));
+        // Admin accounts are not authorized for the student dashboard.
+        $this->actingAs($admin)->get('/dashboard')->assertForbidden();
     }
 
     public function test_admin_skills_page_uses_the_skills_api(): void

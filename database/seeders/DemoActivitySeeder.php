@@ -4,6 +4,8 @@ namespace Database\Seeders;
 
 use App\Models\Exchange;
 use App\Models\ExchangeSession;
+use App\Models\CreditRequest;
+use App\Models\CreditSystem;
 use App\Models\Report;
 use App\Models\Skill;
 use App\Models\SkillListing;
@@ -40,6 +42,8 @@ class DemoActivitySeeder extends Seeder
         DB::transaction(function () {
             $users = User::pluck('id', 'email');
             $skills = Skill::pluck('id', 'name');
+            $demoUserIds = User::whereIn('email', array_unique(array_column(self::LISTINGS, 0)))
+                ->pluck('id');
 
             $listings = [];
             foreach (self::LISTINGS as [$email, $skill, $type, $title, $description]) {
@@ -63,11 +67,19 @@ class DemoActivitySeeder extends Seeder
             // One inactive listing to demonstrate activation.
             $listings['Brand identity basics']->update(['status' => SkillListing::STATUS_INACTIVE]);
 
-            // Re-seeding: start exchange data from a clean slate.
-            Exchange::query()->delete();
-            Report::query()->delete();
-            DB::table('notifications')->delete();
-            DB::table('ai_roadmaps')->delete();
+            // Replace demo activity without removing records belonging to other users.
+            $demoExchangeIds = Exchange::query()
+                ->whereIn('requester_id', $demoUserIds)
+                ->orWhereIn('recipient_id', $demoUserIds)
+                ->pluck('id');
+            $demoSessionIds = ExchangeSession::whereIn('exchange_id', $demoExchangeIds)->pluck('id');
+            CreditSystem::whereIn('exchange_session_id', $demoSessionIds)->delete();
+            Exchange::query()
+                ->whereIn('id', $demoExchangeIds)
+                ->delete();
+            Report::query()->whereIn('reporter_id', $demoUserIds)->delete();
+            DB::table('notifications')->whereIn('user_id', $demoUserIds)->delete();
+            DB::table('ai_roadmaps')->whereIn('user_id', $demoUserIds)->delete();
 
             $user = fn (string $email) => User::where('email', $email)->first();
             $maya = $user('maya@skillbridge.test');
@@ -102,11 +114,16 @@ class DemoActivitySeeder extends Seeder
             // 4. COMPLETED with reviews: Omar ⇄ Lina (English).
             $completed = $this->exchange($listings['Conversational English practice'], $omar, $skills['Premiere Pro'], Exchange::COMPLETED,
                 'Hello Lina, I want to be more confident speaking English in my videos.');
-            $this->session($completed, $skills['English Conversation'], now()->subDays(14)->setTime(12, 0), null, 'Small talk practice.', ExchangeSession::COMPLETED);
+            $completedSession = $this->session($completed, $skills['English Conversation'], now()->subDays(14)->setTime(12, 0), null, 'Small talk practice.', ExchangeSession::COMPLETED);
             $this->session($completed, $skills['English Conversation'], now()->subDays(7)->setTime(12, 0), null, 'Presenting on camera.', ExchangeSession::COMPLETED);
             $this->message($completed, $omar, 'Thank you Lina, I feel much more confident now!', now()->subDays(6), true);
             $completed->reviews()->create(['reviewer_id' => $omar->id, 'reviewee_id' => $lina->id, 'rating' => 5, 'comment' => 'Patient, friendly and well prepared. Highly recommended!']);
             $completed->reviews()->create(['reviewer_id' => $lina->id, 'reviewee_id' => $omar->id, 'rating' => 4, 'comment' => 'Great student, always on time. Thanks for the editing tips too.']);
+            CreditRequest::create([
+                'user_id' => $lina->id,
+                'exchange_session_id' => $completedSession->id,
+                'status' => CreditRequest::PENDING,
+            ]);
 
             // 5. COMPLETED, awaiting Sara's review: Sara ⇄ Noah (Excel).
             $completed2 = $this->exchange($listings['Make sense of data with Excel'], $sara, $skills['Social Media Marketing'], Exchange::COMPLETED,
@@ -121,6 +138,16 @@ class DemoActivitySeeder extends Seeder
             $this->exchange($listings['Content that connects: plan a social campaign'], $leo, $skills['Brand Identity'], Exchange::CANCELLED,
                 'Hi Sara, I would like to promote my design portfolio.');
 
+            // A request Maya can review in her student dashboard.
+            $mayaRequest = $this->exchange(
+                $listings['Python essentials — from first lines to a small project'],
+                $leo,
+                $skills['Figma'],
+                Exchange::PENDING,
+                'Hi Maya! I would love to learn Python for small design automations. I can help you with Figma in return.',
+            );
+            $maya->notify(new ExchangeRequested($mayaRequest->load(['requester', 'listing'])));
+
             // A report for the admin queue.
             Report::create([
                 'reporter_id' => $sara->id, 'reportable_type' => 'listing',
@@ -130,7 +157,14 @@ class DemoActivitySeeder extends Seeder
 
             // A saved AI roadmap for Maya.
             $figma = Skill::find($skills['Figma']);
-            $plan = app(TemplateRoadmapGenerator::class)->generate($figma, 'beginner', 6, 'Design my Python side project');
+            $plan = app(TemplateRoadmapGenerator::class)->generate(
+                $figma,
+                'beginner',
+                'intermediate',
+                6,
+                3,
+                'Design my Python side project',
+            );
             $maya->roadmaps()->create(['skill_id' => $figma->id] + $plan);
         });
     }
@@ -149,10 +183,21 @@ class DemoActivitySeeder extends Seeder
         ]);
     }
 
-    private function session(Exchange $exchange, int $skillId, $at, ?string $link, string $notes, string $status = ExchangeSession::SCHEDULED): void
+    private function session(Exchange $exchange, int $skillId, $at, ?string $link, string $notes, string $status = ExchangeSession::SCHEDULED): ExchangeSession
     {
-        $exchange->sessions()->create([
+        $teacherId = UserSkillListing::query()
+            ->whereIn('user_id', [$exchange->requester_id, $exchange->recipient_id])
+            ->where('skill_id', $skillId)
+            ->where('status', UserSkillListing::STATUS_ACTIVE)
+            ->where('listing_type', UserSkillListing::TYPE_OFFER)
+            ->value('user_id');
+        $teacherId = (int) ($teacherId ?? $exchange->recipient_id);
+
+        return $exchange->sessions()->create([
             'skill_id' => $skillId, 'scheduled_at' => $at, 'duration_minutes' => 60,
+            'teacher_id' => $teacherId,
+            'learner_id' => $teacherId === $exchange->requester_id ? $exchange->recipient_id : $exchange->requester_id,
+            'requested_by_id' => $teacherId === $exchange->requester_id ? $exchange->recipient_id : $exchange->requester_id,
             'status' => $status, 'meeting_link' => $link, 'notes' => $notes,
         ]);
     }

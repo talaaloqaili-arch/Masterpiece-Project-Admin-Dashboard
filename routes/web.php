@@ -1,26 +1,14 @@
 <?php
 
-use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Admin;
+use App\Http\Controllers\Auth\AdminLoginController;
 use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\RegisterController;
-use App\Http\Controllers\AvailabilityController;
-use App\Http\Controllers\CreditRequestController;
-use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\ExchangeController;
 use App\Http\Controllers\ExploreController;
-use App\Http\Controllers\ListingController;
-use App\Http\Controllers\MessageController;
-use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PageController;
-use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\ReportController;
-use App\Http\Controllers\ReviewController;
-use App\Http\Controllers\RoadmapController;
-use App\Http\Controllers\SessionController;
-use App\Http\Controllers\StudentController;
-use App\Http\Controllers\UserSkillController;
+use App\Http\Controllers\Shared\ChatbotController;
+use App\Http\Controllers\User;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -30,11 +18,16 @@ use Illuminate\Support\Facades\Route;
 */
 Route::get('/', [PageController::class, 'home'])->name('home');
 Route::get('/about', [PageController::class, 'about'])->name('about');
+Route::get('/privacy-policy', [PageController::class, 'privacy'])->name('privacy');
 Route::get('/how-it-works', [PageController::class, 'how'])->name('how');
 Route::get('/assistant', [PageController::class, 'assistant'])->name('assistant');
 Route::get('/explore', [ExploreController::class, 'skills'])->name('explore.skills');
 Route::get('/listings', [ExploreController::class, 'listings'])->name('listings.browse');
 Route::get('/listings/{listing}', [ExploreController::class, 'show'])->whereNumber('listing')->name('listings.show');
+Route::get('/chatbot', [ChatbotController::class, 'index'])->name('chatbot.index');
+Route::get('/chatbot/conversations/{conversation}', [ChatbotController::class, 'history'])
+    ->whereNumber('conversation')->name('chatbot.history');
+Route::post('/chatbot/message', [ChatbotController::class, 'send'])->name('chatbot.message');
 
 /*
 |--------------------------------------------------------------------------
@@ -45,11 +38,14 @@ Route::middleware('guest')->group(function () {
     Route::get('/register', [RegisterController::class, 'create'])->name('register');
     Route::post('/register', [RegisterController::class, 'store'])->middleware('throttle:10,1');
     Route::get('/login', [LoginController::class, 'create'])->name('login');
-    Route::post('/login', [LoginController::class, 'store']);
+    Route::post('/login', [LoginController::class, 'store'])->name('login.store');
+    Route::get('/admin/login', [AdminLoginController::class, 'create'])->name('admin.login');
+    Route::post('/admin/login', [AdminLoginController::class, 'store'])->name('admin.login.store');
     Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect'])->middleware('throttle:10,1')->name('auth.google.redirect');
     Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->middleware('throttle:10,1')->name('auth.google.callback');
 });
-Route::post('/logout', [LoginController::class, 'destroy'])->middleware('auth')->name('logout');
+Route::post('/logout', [LoginController::class, 'destroy'])->middleware(['auth', 'role:student'])->name('logout');
+Route::post('/admin/logout', [AdminLoginController::class, 'destroy'])->middleware(['auth', 'role:admin'])->name('admin.logout');
 
 /*
 |--------------------------------------------------------------------------
@@ -57,20 +53,20 @@ Route::post('/logout', [LoginController::class, 'destroy'])->middleware('auth')-
 |--------------------------------------------------------------------------
 */
 Route::middleware(['auth', 'active'])->group(function () {
-    Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::get('/dashboard', User\DashboardController::class)->middleware('role:student')->name('dashboard');
 
-    Route::get('/settings', [AccountController::class, 'edit'])->name('settings.edit');
-    Route::put('/settings/email', [AccountController::class, 'updateEmail'])->name('settings.email');
-    Route::put('/settings/password', [AccountController::class, 'updatePassword'])->name('settings.password');
-    Route::delete('/settings', [AccountController::class, 'destroy'])->name('settings.destroy');
+    Route::get('/settings', [User\AccountController::class, 'edit'])->name('settings.edit');
+    Route::put('/settings/email', [User\AccountController::class, 'updateEmail'])->name('settings.email');
+    Route::put('/settings/password', [User\AccountController::class, 'updatePassword'])->name('settings.password');
+    Route::delete('/settings', [User\AccountController::class, 'destroy'])->name('settings.destroy');
 
-    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
-    Route::get('/notifications/{notification}', [NotificationController::class, 'open'])->name('notifications.open');
-    Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
-    Route::delete('/notifications/{notification}', [NotificationController::class, 'destroy'])->name('notifications.destroy');
+    Route::get('/notifications', [User\NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('/notifications/{notification}', [User\NotificationController::class, 'open'])->name('notifications.open');
+    Route::post('/notifications/read-all', [User\NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::delete('/notifications/{notification}', [User\NotificationController::class, 'destroy'])->name('notifications.destroy');
 
-    Route::get('/exchanges/{exchange}', [ExchangeController::class, 'show'])->whereNumber('exchange')->name('exchanges.show');
-    Route::post('/reports', [ReportController::class, 'store'])->middleware('throttle:10,1')->name('reports.store');
+    Route::get('/exchanges/{exchange}', [User\ExchangeController::class, 'show'])->whereNumber('exchange')->name('exchanges.show');
+    Route::post('/reports', [User\ReportController::class, 'store'])->middleware('throttle:10,1')->name('reports.store');
 });
 
 /*
@@ -79,53 +75,59 @@ Route::middleware(['auth', 'active'])->group(function () {
 |--------------------------------------------------------------------------
 */
 Route::middleware(['auth', 'active', 'role:student'])->group(function () {
-    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::get('/profile', [User\ProfileController::class, 'edit'])->name('profile.edit');
+    Route::put('/profile', [User\ProfileController::class, 'update'])->name('profile.update');
 
-    Route::get('/my-skills', [UserSkillController::class, 'index'])->name('my-skills.index');
-    Route::get('/my-skills/learning', [UserSkillController::class, 'learning'])->name('my-skills.learning');
-    Route::post('/my-skills', [UserSkillController::class, 'store'])->name('my-skills.store');
-    Route::put('/my-skills/{userSkill}', [UserSkillController::class, 'update'])->name('my-skills.update');
-    Route::delete('/my-skills/{userSkill}', [UserSkillController::class, 'destroy'])->name('my-skills.destroy');
+    Route::get('/my-skills', [User\UserSkillController::class, 'index'])->name('my-skills.index');
+    Route::get('/my-skills/learning', [User\UserSkillController::class, 'learning'])->name('my-skills.learning');
+    Route::post('/my-skills', [User\UserSkillController::class, 'store'])->name('my-skills.store');
+    Route::put('/my-skills/{userSkill}', [User\UserSkillController::class, 'update'])->name('my-skills.update');
+    Route::delete('/my-skills/{userSkill}', [User\UserSkillController::class, 'destroy'])->name('my-skills.destroy');
 
-    Route::get('/availability', [AvailabilityController::class, 'index'])->name('availability.index');
+    Route::get('/availability', [User\AvailabilityController::class, 'index'])->name('availability.index');
 
-    Route::get('/my-listings', [ListingController::class, 'index'])->name('listings.mine');
-    Route::get('/my-listings/create', [ListingController::class, 'create'])->name('listings.create');
-    Route::post('/my-listings', [ListingController::class, 'store'])->name('listings.store');
-    Route::get('/my-listings/{listing}/edit', [ListingController::class, 'edit'])->name('listings.edit');
-    Route::put('/my-listings/{listing}', [ListingController::class, 'update'])->name('listings.update');
-    Route::patch('/my-listings/{listing}/toggle', [ListingController::class, 'toggle'])->name('listings.toggle');
-    Route::delete('/my-listings/{listing}', [ListingController::class, 'destroy'])->name('listings.destroy');
+    Route::get('/my-listings', [User\ListingController::class, 'index'])->name('listings.mine');
+    Route::get('/my-listings/create', [User\ListingController::class, 'create'])->name('listings.create');
+    Route::post('/my-listings', [User\ListingController::class, 'store'])->name('listings.store');
+    Route::get('/my-listings/{listing}/edit', [User\ListingController::class, 'edit'])->name('listings.edit');
+    Route::put('/my-listings/{listing}', [User\ListingController::class, 'update'])->name('listings.update');
+    Route::patch('/my-listings/{listing}/toggle', [User\ListingController::class, 'toggle'])->name('listings.toggle');
+    Route::delete('/my-listings/{listing}', [User\ListingController::class, 'destroy'])->name('listings.destroy');
 
-    Route::get('/students', [StudentController::class, 'index'])->name('students.index');
-    Route::get('/students/{user}', [StudentController::class, 'show'])->name('students.show');
+    Route::get('/students/matches', [User\StudentController::class, 'matches'])->name('students.matches');
+    Route::get('/students', [User\StudentController::class, 'index'])->name('students.index');
+    Route::get('/students/{user}', [User\StudentController::class, 'show'])->name('students.show');
 
-    Route::post('/listings/{listing}/exchanges', [ExchangeController::class, 'store'])->middleware('throttle:20,1')->name('exchanges.store');
-    Route::get('/exchanges/requests', [ExchangeController::class, 'requests'])->name('exchanges.requests');
-    Route::get('/exchanges/active', [ExchangeController::class, 'active'])->name('exchanges.active');
-    Route::patch('/exchanges/{exchange}/accept', [ExchangeController::class, 'accept'])->name('exchanges.accept');
-    Route::patch('/exchanges/{exchange}/reject', [ExchangeController::class, 'reject'])->name('exchanges.reject');
-    Route::patch('/exchanges/{exchange}/complete', [ExchangeController::class, 'complete'])->name('exchanges.complete');
-    Route::patch('/exchanges/{exchange}/cancel', [ExchangeController::class, 'cancel'])->name('exchanges.cancel');
+    Route::post('/listings/{listing}/exchanges', [User\ExchangeController::class, 'store'])->middleware('throttle:20,1')->name('exchanges.store');
+    Route::post('/exchanges/{exchange}/payment/checkout', [User\StripePaymentController::class, 'checkout'])->middleware('throttle:10,1')->name('payments.checkout');
+    Route::get('/payments/success', [User\StripePaymentController::class, 'success'])->name('payments.success');
+    Route::get('/payments/cancel', [User\StripePaymentController::class, 'cancel'])->name('payments.cancel');
+    Route::get('/exchanges/requests', [User\ExchangeController::class, 'requests'])->name('exchanges.requests');
+    Route::get('/exchanges/active', [User\ExchangeController::class, 'active'])->name('exchanges.active');
+    Route::patch('/exchanges/{exchange}/accept', [User\ExchangeController::class, 'accept'])->name('exchanges.accept');
+    Route::patch('/exchanges/{exchange}/reject', [User\ExchangeController::class, 'reject'])->name('exchanges.reject');
+    Route::patch('/exchanges/{exchange}/complete', [User\ExchangeController::class, 'complete'])->name('exchanges.complete');
+    Route::patch('/exchanges/{exchange}/cancel', [User\ExchangeController::class, 'cancel'])->name('exchanges.cancel');
 
-    Route::get('/sessions', [SessionController::class, 'index'])->name('sessions.index');
-    Route::post('/sessions/{session}/credits', [CreditRequestController::class, 'store'])->name('sessions.credits.store');
-    Route::post('/exchanges/{exchange}/sessions', [SessionController::class, 'store'])->name('sessions.store');
-    Route::put('/sessions/{session}', [SessionController::class, 'update'])->name('sessions.update');
-    Route::patch('/sessions/{session}/cancel', [SessionController::class, 'cancel'])->name('sessions.cancel');
-    Route::patch('/sessions/{session}/complete', [SessionController::class, 'complete'])->name('sessions.complete');
+    Route::get('/sessions', [User\SessionController::class, 'index'])->name('sessions.index');
+    Route::post('/sessions/{session}/credits', [User\CreditRequestController::class, 'store'])->name('sessions.credits.store');
+    Route::post('/exchanges/{exchange}/sessions', [User\SessionController::class, 'store'])->name('sessions.store');
+    Route::patch('/sessions/{session}/accept', [User\SessionController::class, 'accept'])->name('sessions.accept');
+    Route::patch('/sessions/{session}/reject', [User\SessionController::class, 'reject'])->name('sessions.reject');
+    Route::put('/sessions/{session}', [User\SessionController::class, 'update'])->name('sessions.update');
+    Route::patch('/sessions/{session}/cancel', [User\SessionController::class, 'cancel'])->name('sessions.cancel');
+    Route::patch('/sessions/{session}/complete', [User\SessionController::class, 'complete'])->name('sessions.complete');
 
-    Route::get('/messages', [MessageController::class, 'index'])->name('messages.index');
-    Route::post('/exchanges/{exchange}/messages', [MessageController::class, 'store'])->middleware('throttle:30,1')->name('messages.store');
+    Route::get('/messages', [User\MessageController::class, 'index'])->name('messages.index');
+    Route::post('/exchanges/{exchange}/messages', [User\MessageController::class, 'store'])->middleware('throttle:30,1')->name('messages.store');
 
-    Route::get('/reviews', [ReviewController::class, 'index'])->name('reviews.index');
-    Route::post('/exchanges/{exchange}/reviews', [ReviewController::class, 'store'])->name('reviews.store');
+    Route::get('/reviews', [User\ReviewController::class, 'index'])->name('reviews.index');
+    Route::post('/exchanges/{exchange}/reviews', [User\ReviewController::class, 'store'])->name('reviews.store');
 
-    Route::get('/roadmaps', [RoadmapController::class, 'index'])->name('roadmaps.index');
-    Route::post('/roadmaps', [RoadmapController::class, 'store'])->middleware('throttle:10,1')->name('roadmaps.store');
-    Route::get('/roadmaps/{roadmap}', [RoadmapController::class, 'show'])->name('roadmaps.show');
-    Route::delete('/roadmaps/{roadmap}', [RoadmapController::class, 'destroy'])->name('roadmaps.destroy');
+    Route::get('/roadmaps', [User\RoadmapController::class, 'index'])->name('roadmaps.index');
+    Route::post('/roadmaps', [User\RoadmapController::class, 'store'])->middleware('throttle:10,1')->name('roadmaps.store');
+    Route::get('/roadmaps/{roadmap}', [User\RoadmapController::class, 'show'])->name('roadmaps.show');
+    Route::delete('/roadmaps/{roadmap}', [User\RoadmapController::class, 'destroy'])->name('roadmaps.destroy');
 });
 
 /*
@@ -134,7 +136,8 @@ Route::middleware(['auth', 'active', 'role:student'])->group(function () {
 |--------------------------------------------------------------------------
 */
 Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
-    Route::get('/', Admin\DashboardController::class)->name('dashboard');
+    Route::get('/dashboard', Admin\DashboardController::class)->name('dashboard');
+    Route::get('/', Admin\DashboardController::class)->name('home');
 
     Route::get('/users', [Admin\UserController::class, 'index'])->name('users.index');
     Route::put('/users/{user}', [Admin\UserController::class, 'update'])->name('users.update');
@@ -151,6 +154,16 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admi
     Route::get('/exchanges/{exchange}', [Admin\ExchangeController::class, 'show'])->name('exchanges.show');
     Route::put('/exchanges/{exchange}', [Admin\ExchangeController::class, 'update'])->name('exchanges.update');
 
+    Route::get('/payments', [Admin\PaymentController::class, 'index'])->name('payments.index');
+    Route::get('/payments/{payment}', [Admin\PaymentController::class, 'show'])->name('payments.show');
+    Route::patch('/payments/{payment}/approve', [Admin\PaymentController::class, 'approve'])->name('payments.approve');
+    Route::patch('/payments/{payment}/reject', [Admin\PaymentController::class, 'reject'])->name('payments.reject');
+
+    Route::get('/sessions', [Admin\SessionController::class, 'index'])->name('sessions.index');
+    Route::get('/sessions/{session}', [Admin\SessionController::class, 'show'])->name('sessions.show');
+    Route::patch('/sessions/{session}', [Admin\SessionController::class, 'update'])->name('sessions.update');
+
+    Route::get('/reports/analytics', [Admin\ReportController::class, 'analytics'])->name('reports.analytics');
     Route::get('/reports', [Admin\ReportController::class, 'index'])->name('reports.index');
     Route::put('/reports/{report}', [Admin\ReportController::class, 'update'])->name('reports.update');
 

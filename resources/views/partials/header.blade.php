@@ -19,11 +19,11 @@
   </div>
   <nav id="nav" aria-label="Main">
     <ul>
-      <li><a href="{{ request()->routeIs('home') ? '#top' : route('home') }}" @class(['on' => request()->routeIs('home')])>Home</a></li>
-      <li><a href="{{ request()->routeIs('home') ? '#explore' : route('explore.skills') }}" @class(['on' => request()->routeIs('explore.skills')])>Explore Skills</a></li>
-      <li><a href="{{ request()->routeIs('home') ? '#listings' : route('listings.browse') }}" @class(['on' => request()->routeIs('listings.browse', 'listings.show')])>Browse Listings</a></li>
-      <li><a href="{{ request()->routeIs('home') ? '#how-it-works' : route('how') }}" @class(['on' => request()->routeIs('how')])>How It Works</a></li>
-      <li><a href="{{ request()->routeIs('home') ? '#about' : route('about') }}" @class(['on' => request()->routeIs('about')])>About Us</a></li>
+      <li><a href="{{ route('home') }}" @class(['on' => request()->routeIs('home')]) @if(request()->routeIs('home')) aria-current="page" @endif>Home</a></li>
+      <li><a href="{{ route('explore.skills') }}" @class(['on' => request()->routeIs('explore.skills')]) @if(request()->routeIs('explore.skills')) aria-current="page" @endif>Explore Skills</a></li>
+      <li><a href="{{ route('listings.browse') }}" @class(['on' => request()->routeIs('listings.browse', 'listings.show')]) @if(request()->routeIs('listings.browse', 'listings.show')) aria-current="page" @endif>Browse Listings</a></li>
+      <li><a href="{{ route('how') }}" @class(['on' => request()->routeIs('how')]) @if(request()->routeIs('how')) aria-current="page" @endif>How It Works</a></li>
+      <li><a href="{{ route('about') }}" @class(['on' => request()->routeIs('about')]) @if(request()->routeIs('about')) aria-current="page" @endif>About Us</a></li>
       @auth
         <li class="nav-auth"><a href="{{ $me->isAdmin() ? route('admin.dashboard') : route('dashboard') }}">My dashboard</a></li>
       @else
@@ -33,6 +33,7 @@
     </ul>
   </nav>
   <div class="nb" id="nb">
+    <button class="b theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark mode"><i class="fa-solid fa-moon"></i></button>
     @auth
       @php($unread = $me->unreadNotifications()->count())
       <a class="b theme-toggle bell" href="{{ route('notifications.index') }}" aria-label="Notifications{{ $unread ? " ($unread unread)" : '' }}" title="Notifications">
@@ -48,9 +49,8 @@
         <a class="b by" href="{{ route('register') }}">Sign Up</a>
       @endunless
     @endauth
-    <button class="b theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark mode"><i class="fa-solid fa-moon"></i></button>
     @auth
-      <form method="POST" action="{{ route('logout') }}" data-no-loading>
+      <form method="POST" action="{{ $me->isAdmin() ? route('admin.logout') : route('logout') }}" data-no-loading>
         @csrf
         <button class="b by" type="submit">Logout</button>
       </form>

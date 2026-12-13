@@ -2,6 +2,7 @@
   $me = auth()->user();
   $pendingReports = \App\Models\Report::where('status', 'pending')->count();
   $pendingCredits = \App\Models\CreditRequest::where('status', \App\Models\CreditRequest::PENDING)->count();
+  $pendingSessions = \App\Models\ExchangeSession::where('status', \App\Models\ExchangeSession::PENDING)->count();
   $links = [
       ['admin.dashboard', 'fa-chart-simple', 'Statistics'],
       ['admin.users.index', 'fa-users-gear', 'Manage Users'],
@@ -9,6 +10,8 @@
       ['admin.skills.index', 'fa-toolbox', 'Skills'],
       ['admin.listings.index', 'fa-bullhorn', 'Skill Listings'],
       ['admin.exchanges.index', 'fa-right-left', 'Exchanges', 'admin.exchanges.show'],
+      ['admin.payments.index', 'fa-credit-card', 'Payments', 'admin.payments.show'],
+      ['admin.sessions.index', 'fa-calendar-check', 'Sessions', 'admin.sessions.show', $pendingSessions],
       ['admin.reports.index', 'fa-flag', 'Reports', null, $pendingReports],
       ['admin.credits.index', 'fa-coins', 'Credit Requests', null, $pendingCredits],
       ['admin.settings.edit', 'fa-sliders', 'Platform Settings'],

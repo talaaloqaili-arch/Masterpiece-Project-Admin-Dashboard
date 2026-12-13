@@ -16,14 +16,13 @@ class ListingController extends Controller
             'status' => ['nullable', 'in:active,inactive'],
         ]);
 
-        return view('admin.listings', [
-            'listings' => SkillListing::with(['user', 'skill'])->withCount('exchanges')
+        $listings = SkillListing::with(['user', 'skill'])->withCount('exchanges')
                 ->when($filters['q'] ?? null, fn ($q, $t) => $q->where('title', 'like', "%{$t}%"))
                 ->when($filters['type'] ?? null, fn ($q, $t) => $q->where('listing_type', $t))
                 ->when($filters['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
-                ->latest()->paginate(15)->withQueryString(),
-            'filters' => $filters,
-        ]);
+                ->latest()->paginate(15)->withQueryString();
+
+        return view('admin.listings', compact('listings', 'filters'));
     }
 
     public function toggle(SkillListing $listing)

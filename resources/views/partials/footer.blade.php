@@ -17,6 +17,9 @@
         <li><a href="{{ request()->routeIs('home') ? '#listings' : route('listings.browse') }}">Browse Listings</a></li>
         <li><a href="{{ route('assistant') }}">AI Assistant</a></li>
         <li><a href="{{ request()->routeIs('home') ? '#about' : route('about') }}">About Us</a></li>
+        @unless(request()->routeIs('admin.*'))
+          <li><button class="cookie-footer-settings" type="button" data-cookie-settings aria-controls="cookie-consent">Cookie settings</button></li>
+        @endunless
       </ul>
     </div>
     <div>

@@ -64,7 +64,7 @@ class ExploreController extends Controller
         return view('explore.listings', [
             'listings' => $listings,
             'filters' => $filters,
-            'categories' => Category::orderBy('name')->get(),
+            'categories' => Category::orderBy('name')->get(['name', 'slug']),
             'currentSkill' => $skill,
         ]);
     }

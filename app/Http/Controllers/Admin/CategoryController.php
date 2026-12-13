@@ -11,9 +11,11 @@ class CategoryController extends Controller
 {
     public function index(Request $request)
     {
+        $editing = $request->filled('edit') ? Category::find($request->integer('edit')) : null;
+
         return view('admin.categories', [
             'categories' => Category::withCount('skills')->orderBy('name')->get(),
-            'editing' => $request->filled('edit') ? Category::find($request->integer('edit')) : null,
+            'editing' => $editing,
         ]);
     }
 

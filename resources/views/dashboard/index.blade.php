@@ -25,6 +25,25 @@
     <x-stat icon="fa-coins" label="Credit balance" :value="$stats['credits']" :href="route('sessions.index')" :aria-label="'Credit balance: '.$stats['credits']" />
   </div>
 
+  <div class="panel mt">
+    <div class="panel-head">
+      <h3><i class="fa-solid fa-wand-magic-sparkles"></i> AI Smart Matches</h3>
+      <a class="small link" href="{{ route('students.matches') }}">Explore all matches</a>
+    </div>
+    @if($smartMatches->isEmpty())
+      <x-empty icon="fa-user-group" title="No compatible matches yet">
+        Add active skills you teach and want to learn to receive personalized partner suggestions.
+        <a class="link" href="{{ route('my-skills.index') }}">Update my skills</a>
+      </x-empty>
+    @else
+      <div class="grid smart-match-grid">
+        @foreach($smartMatches as $match)
+          @include('dashboard.students._match-card', ['match' => $match, 'myOfferings' => $myOfferings])
+        @endforeach
+      </div>
+    @endif
+  </div>
+
   <div class="cols">
     <div class="panel">
       <div class="panel-head">
@@ -73,7 +92,7 @@
   <div class="panel mt">
     <div class="panel-head">
       <h3><i class="fa-solid fa-wand-magic-sparkles"></i> Recommended for you</h3>
-      <a class="small link" href="{{ route('students.index', ['matches' => 1]) }}">Find matching students</a>
+      <a class="small link" href="{{ route('students.matches') }}">Find matching students</a>
     </div>
     @if($recommended->isEmpty())
       <x-empty icon="fa-lightbulb" title="No recommendations yet">

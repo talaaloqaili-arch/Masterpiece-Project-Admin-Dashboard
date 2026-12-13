@@ -35,6 +35,53 @@
     paintThemeButtons();
   }
 
+  /* ---------- Lightweight scroll reveals and live-stat counters ---------- */
+  function initScrollMotion() {
+    const reveals = $$('[data-reveal]');
+    const counters = $$('[data-count-up]');
+    if (!reveals.length && !counters.length) return;
+
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion || !('IntersectionObserver' in window)) {
+      reveals.forEach((element) => element.classList.add('sb-revealed'));
+      return;
+    }
+
+    const animateCount = (element) => {
+      const end = Number(element.dataset.countUp);
+      if (!Number.isSafeInteger(end) || end < 0) return;
+
+      const start = performance.now();
+      const duration = 800;
+      const update = (now) => {
+        const progress = Math.min((now - start) / duration, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        element.textContent = String(Math.round(end * eased));
+        if (progress < 1) requestAnimationFrame(update);
+      };
+      requestAnimationFrame(update);
+    };
+
+    const targets = [...new Set([...reveals, ...counters])];
+    const observer = new IntersectionObserver((entries, currentObserver) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        const element = entry.target;
+        if (element.matches('[data-reveal]')) element.classList.add('sb-revealed');
+        if (element.matches('[data-count-up]')) animateCount(element);
+        currentObserver.unobserve(element);
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -32px 0px' });
+
+    targets.forEach((element) => {
+      const delay = Number(element.dataset.revealDelay || 0);
+      if (Number.isFinite(delay) && delay > 0) {
+        element.style.setProperty('--reveal-delay', `${Math.min(delay, 500)}ms`);
+      }
+      observer.observe(element);
+    });
+  }
+
   /* ---------- Confirmation dialog (replaces window.confirm) ---------- */
   function confirmDialog({ title, message, confirmLabel, danger }) {
     const dialog = $('#dlg');
@@ -93,12 +140,30 @@
     }
 
     const btn = event.submitter || $('button[type="submit"]', form);
-    if (btn && !form.hasAttribute('data-no-loading')) {
+    if (btn instanceof HTMLButtonElement && !form.hasAttribute('data-no-loading')) {
       // Defer so the submitter's name/value is still sent.
       setTimeout(() => {
         btn.classList.add('is-loading');
         btn.setAttribute('aria-busy', 'true');
-        if (btn.dataset.loadingText) btn.lastChild.textContent = ' ' + btn.dataset.loadingText;
+        if (!btn.querySelector('.sb-submit-loader-slot')) {
+          const slot = document.createElement('span');
+          slot.className = 'sb-submit-loader-slot';
+          slot.setAttribute('aria-hidden', 'true');
+          const scale = document.createElement('span');
+          scale.className = 'sb-submit-loader-scale';
+          const loader = document.createElement('span');
+          loader.className = 'sb-submit-loader';
+          scale.append(loader);
+          slot.append(scale);
+          btn.prepend(slot);
+        }
+        if (btn.dataset.loadingText) {
+          const label = Array.from(btn.childNodes).reverse().find((node) => node.nodeType === Node.TEXT_NODE);
+          if (label) {
+            btn.dataset.originalLoadingLabel = label.textContent;
+            label.textContent = ' ' + btn.dataset.loadingText;
+          }
+        }
       }, 0);
     }
     delete form.dataset.confirmed;
@@ -106,7 +171,17 @@
 
   // Restore buttons when the page is shown from the back/forward cache.
   window.addEventListener('pageshow', () => {
-    $$('.is-loading').forEach((b) => { b.classList.remove('is-loading'); b.removeAttribute('aria-busy'); });
+    $$('.is-loading').forEach((button) => {
+      button.classList.remove('is-loading');
+      button.removeAttribute('aria-busy');
+      button.querySelector('.sb-submit-loader-slot')?.remove();
+      const originalLabel = button.dataset.originalLoadingLabel;
+      if (originalLabel !== undefined) {
+        const label = Array.from(button.childNodes).reverse().find((node) => node.nodeType === Node.TEXT_NODE);
+        if (label) label.textContent = originalLabel;
+        delete button.dataset.originalLoadingLabel;
+      }
+    });
   });
 
   /* ---------- Clicks ---------- */
@@ -155,6 +230,7 @@
   /* ---------- Small enhancements ---------- */
   function init() {
     paintThemeButtons();
+    initScrollMotion();
 
     // Auto-dismiss success flashes.
     $$('.flash-success[data-autohide]').forEach((f) => setTimeout(() => f.remove(), 6000));

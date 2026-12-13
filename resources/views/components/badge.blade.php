@@ -2,7 +2,7 @@
 @php
   $color = match ($status) {
       'pending', 'scheduled', 'learning' => 'yellow',
-      'active', 'completed', 'resolved', 'offer', 'expert', 'advanced' => 'green',
+      'active', 'accepted', 'completed', 'resolved', 'offer', 'expert', 'advanced' => 'green',
       'rejected', 'cancelled', 'suspended' => 'red',
       'request', 'reviewed', 'admin', 'intermediate' => 'blue',
       default => 'gray',

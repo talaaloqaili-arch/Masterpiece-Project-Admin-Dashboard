@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
@@ -30,14 +31,25 @@ class LoginController extends Controller
             ]);
         }
 
-        if (! Auth::attempt(['email' => Str::lower($credentials['email']), 'password' => $credentials['password']])) {
+        if (! Auth::attempt([
+            'email' => Str::lower($credentials['email']),
+            'password' => $credentials['password'],
+            'role' => User::ROLE_STUDENT,
+        ])) {
             RateLimiter::hit($key, 60);
             throw ValidationException::withMessages(['email' => 'These credentials do not match our records.']);
         }
 
         RateLimiter::clear($key);
 
-        if (! Auth::user()->is_active) {
+        $user = Auth::user();
+
+        if (! $user instanceof User) {
+            Auth::logout();
+            throw ValidationException::withMessages(['email' => 'Unable to complete login.']);
+        }
+
+        if (! $user->is_active) {
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
@@ -46,7 +58,7 @@ class LoginController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(Auth::user()->isAdmin() ? route('admin.dashboard') : route('dashboard'));
+        return redirect()->route('dashboard');
     }
 
     public function destroy(Request $request)

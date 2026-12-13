@@ -1,9 +1,11 @@
 document.addEventListener('DOMContentLoaded', () => {
-    const manager = document.getElementById('categoryManager');
+    //هذا يعني أن JavaScript ينتظر حتى يتم تحميل HTML بالكامل قبل تنفيذ الكود.
+    const manager = document.getElementById('categoryManager');//هنا نصل إلى العنصر الأساسي الذي يحتوي على واجهة إدارة التصنيفات.
     if (!manager) return;
 
-    const apiUrl = manager.dataset.apiUrl;
-    const api = window.SkillBridgeAdminApi;
+    const apiUrl = manager.dataset.apiUrl;//فتقرأ قيمة data-api-url من HTML.
+    const api = window.SkillBridgeAdminApi;//نربط ملف Categories بالملف الأول api.js.
+    //تخزين عناصر الصفحة
     const filters = document.getElementById('categoryFilters');
     const searchInput = document.getElementById('categorySearch');
     const table = document.getElementById('categoriesTable');
@@ -16,34 +18,34 @@ document.addEventListener('DOMContentLoaded', () => {
     const heading = document.getElementById('categoryFormHeading');
     const saveButton = document.getElementById('saveCategoryButton');
     const cancelButton = document.getElementById('cancelCategoryEdit');
-    const categoriesById = new Map();
+    const categoriesById = new Map();//متغيرات تخزين الحالة /mapهي طريقة لتخزين البيانات على شكل Key وValue.
     let currentPage = 1;
     let searchTimer;
-
+//هذه الدالة تنشئ خلية داخل جدول HTML.
     function addCell(row, value, className = '') {
-        const cell = document.createElement('td');
+        const cell = document.createElement('td');//لاضافة النص بطريقة امنة
         cell.textContent = value;
         if (className) cell.className = className;
         row.appendChild(cell);
         return cell;
     }
-
+//هذه الدالة تنشئ أزرار Edit وDelete لكل Category.
     function addAction(container, category, label, icon, attribute, disabled = false) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = `b sm${label === 'Delete' ? ' b-danger' : ''}`;
         button.setAttribute('aria-label', `${label} ${category.name}`);
-        button.dataset[attribute] = category.id;
-        button.disabled = disabled;
+        button.dataset[attribute] = category.id;//فتضيف ID التصنيف إلى الزر حتى نعرف أي Category يريد المستخدم تعديلها أو حذفها.
+        button.disabled = disabled;//تعطّل الزر إذا كان الحذف غير مسموح.
         button.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i>`;
         container.appendChild(button);
     }
-
+//هذه الدالة مسؤولة عن عرض البيانات داخل الجدول.
     function displayCategories(categories) {
-        categoriesById.clear();
+        categoriesById.clear();//نمسح البيانات القديمة من Map.نمسح محتويات الجدول القديمة.
         table.replaceChildren();
 
-        if (!categories.length) {
+        if (!categories.length) {//نمر على كل Category وننشئ لها صفاً في الجدول.
             const row = document.createElement('tr');
             const cell = addCell(row, 'No categories found.', 'mu');
             cell.colSpan = 3;
@@ -77,7 +79,8 @@ document.addEventListener('DOMContentLoaded', () => {
             table.appendChild(row);
         });
     }
-
+//هذه الدالة تنشئ أزرار التنقل بين الصفحات.
+// meta هي معلومات Pagination القادمة من Laravel.
     function renderPagination(meta) {
         pagination.replaceChildren();
         if (meta.last_page <= 1) return;
@@ -99,7 +102,12 @@ document.addEventListener('DOMContentLoaded', () => {
             pagination.appendChild(button);
         });
     }
-
+//هذه الدالة مسؤولة عن جلب التصنيفات من Laravel وعرضها في الصفحة.
+/**نا نجهز Query Parameters:
+- q: كلمة البحث التي كتبها المستخدم.
+- per_page: عدد العناصر في كل صفحة، وهنا 50.
+- page: رقم الصفحة الحالية 
+تجهيز بيانات البحث والصفحة */
     async function loadCategories(page = 1) {
         table.innerHTML = '<tr><td colspan="3">Loading categories…</td></tr>';
         const params = new URLSearchParams({
@@ -107,24 +115,37 @@ document.addEventListener('DOMContentLoaded', () => {
             per_page: '50',
             page: String(page),
         });
-        try {
+        try {//إرسال الطلب
+            /**هنا يحدث الربط الحقيقي بين JavaScript وLaravel.
+نستدعي request() الموجودة في api.js، وهي بدورها تستخدم fetch().  */
             const result = await api.request(`${apiUrl}?${params}`);
+            //إذا طلبنا صفحة رقمها أكبر من آخر صفحة موجودة، نرجع إلى آخر صفحة متاحة.
             if (page > result.meta.last_page && result.meta.last_page > 0) {
                 await loadCategories(result.meta.last_page);
                 return;
             }
-            displayCategories(result.data);
-            renderPagination(result.meta);
+            //عرض البيانات
+            displayCategories(result.data);//لتصنيفات نفسها.
+            renderPagination(result.meta);//معلومات الصفحة
+            //عرض عدد التصنيفات إذا كان العدد 1 يعرض Category، وإذا كان أكثر يعرض Categories.
             count.textContent = `${result.meta.total} ${result.meta.total === 1 ? 'category' : 'categories'}`;
             currentPage = result.meta.current_page;
             api.showMessage(message, '');
-        } catch (error) {
+        } catch (error) {//معالجة الأخطاء
             table.innerHTML = '<tr><td colspan="3">Categories could not be loaded.</td></tr>';
             renderPagination({ last_page: 1 });
             api.showMessage(message, error.message, true);
         }
     }
+/**هذه الدالة تعيد الفورم إلى وضع الإضافة الجديد.
 
+مثلاً إذا كنتِ تعدلين Category، ثم ضغطتِ Cancel:
+- نحذف ID التصنيف من الفورم.
+- نفرغ حقل الاسم.
+- نفرغ حقل الوصف.
+- نغير العنوان إلى New category.
+- نغير الزر إلى Create category.
+- نخفي زر Cancel. */
     function clearEditing() {
         delete form.dataset.categoryId;
         nameInput.value = '';
@@ -142,7 +163,12 @@ document.addEventListener('DOMContentLoaded', () => {
         window.clearTimeout(searchTimer);
         searchTimer = window.setTimeout(() => loadCategories(1), 250);
     });
-
+//البحث عن التصنيفات
+/**عندما يضغط المستخدم زر البحث:
+- submit: يستمع لإرسال الفورم.
+- preventDefault(): يمنع إعادة تحميل الصفحة.
+- loadCategories(1): يجلب النتائج ويبدأ من الصفحة الأولى.
+وهذا يسمى Asynchronous Search. */
     table.addEventListener('click', async (event) => {
         const button = event.target.closest('button[data-edit-category], button[data-delete-category]');
         if (!button) return;

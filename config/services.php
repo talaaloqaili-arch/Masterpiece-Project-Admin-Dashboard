@@ -41,14 +41,23 @@ return [
         'redirect' => env('GOOGLE_REDIRECT_URI', rtrim((string) env('APP_URL', 'http://localhost'), '/').'/auth/google/callback'),
     ],
 
+    'stripe' => [
+        'key' => env('STRIPE_KEY'),
+        'secret' => env('STRIPE_SECRET'),
+        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
+        'currency' => strtolower(env('STRIPE_CURRENCY', 'jod')),
+        'exchange_fee' => env('STRIPE_EXCHANGE_FEE_AMOUNT', '10.000'),
+    ],
+
     'ai' => [
         'roadmap_driver' => env('AI_ROADMAP_DRIVER', 'template'),
     ],
 
     'ollama' => [
         'url' => env('OLLAMA_URL', 'http://127.0.0.1:11434'),
-        'model' => env('OLLAMA_MODEL', 'gemma:latest'),
+        'model' => env('OLLAMA_MODEL', 'qwen3:8b'),
         'timeout' => (int) env('OLLAMA_TIMEOUT', 90),
+        'keep_alive' => env('OLLAMA_KEEP_ALIVE', '30m'),
     ],
 
 ];

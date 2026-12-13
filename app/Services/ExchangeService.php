@@ -4,15 +4,20 @@ namespace App\Services;
 
 use App\Models\Exchange;
 use App\Models\ExchangeSession;
+use App\Models\ExchangeSessionAdminAction;
 use App\Models\Message;
 use App\Models\Review;
+use App\Models\Payment;
 use App\Models\SkillListing;
+use App\Models\UserSkillListing;
 use App\Models\User;
 use App\Notifications\ExchangeRequested;
 use App\Notifications\ExchangeResponded;
 use App\Notifications\ExchangeStatusChanged;
 use App\Notifications\NewMessage;
 use App\Notifications\SessionScheduled;
+use App\Notifications\SessionStatusChanged;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -37,14 +42,31 @@ class ExchangeService
             throw ValidationException::withMessages(['listing' => 'You already have an open exchange for this listing.']);
         }
 
-        $exchange = DB::transaction(fn () => Exchange::create([
-            'listing_id' => $listing->id,
-            'requester_id' => $requester->id,
-            'recipient_id' => $listing->user_id,
-            'offered_skill_id' => $data['offered_skill_id'],
-            'message' => $data['message'] ?? null,
-            'status' => Exchange::PENDING,
-        ]));
+        $exchange = DB::transaction(function () use ($listing, $requester, $data) {
+            $exchange = Exchange::create([
+                'listing_id' => $listing->id,
+                'requester_id' => $requester->id,
+                'recipient_id' => $listing->user_id,
+                'offered_skill_id' => $data['offered_skill_id'],
+                'message' => $data['message'] ?? null,
+                'status' => Exchange::PENDING,
+            ]);
+
+            Payment::create([
+                'payer_id' => $requester->id,
+                'receiver_id' => $listing->user_id,
+                'exchange_id' => $exchange->id,
+                'amount' => (float) config('services.stripe.exchange_fee'),
+                'currency' => strtoupper((string) config('services.stripe.currency', 'usd')),
+                'payment_provider' => 'stripe',
+                'status' => Payment::PENDING,
+                'admin_review_status' => Payment::ADMIN_PENDING,
+                'refund_status' => Payment::REFUND_NOT_REQUESTED,
+                'description' => 'Platform fee for skill exchange #'.$exchange->id,
+            ]);
+
+            return $exchange;
+        });
 
         $exchange->load(['requester', 'recipient', 'listing']);
         $exchange->recipient->notify(new ExchangeRequested($exchange));
@@ -75,9 +97,28 @@ class ExchangeService
         $this->ensureStatus($exchange, Exchange::ACTIVE);
 
         DB::transaction(function () use ($exchange) {
+            $hasUpcomingAcceptedSession = $exchange->sessions()
+                ->where('status', ExchangeSession::ACCEPTED)
+                ->where('scheduled_at', '>=', now())
+                ->exists();
+            if ($hasUpcomingAcceptedSession) {
+                throw ValidationException::withMessages([
+                    'status' => 'Complete or cancel all upcoming sessions before completing this exchange.',
+                ]);
+            }
+
             $exchange->update(['status' => Exchange::COMPLETED, 'completed_at' => now()]);
-            $exchange->sessions()->where('status', ExchangeSession::SCHEDULED)
-                ->where('scheduled_at', '<', now())->update(['status' => ExchangeSession::COMPLETED]);
+            $sessions = $exchange->sessions()
+                ->whereIn('status', [ExchangeSession::PENDING, ExchangeSession::ACCEPTED])
+                ->lockForUpdate()->get();
+            foreach ($sessions as $session) {
+                if ($session->status === ExchangeSession::PENDING) {
+                    $this->credits->refundLearningSession($session);
+                    $session->update(['status' => ExchangeSession::CANCELLED]);
+                } else {
+                    $session->update(['status' => ExchangeSession::COMPLETED]);
+                }
+            }
         });
         $exchange->otherParticipant($actor)->notify(new ExchangeStatusChanged($exchange, $actor));
 
@@ -90,7 +131,7 @@ class ExchangeService
 
         DB::transaction(function () use ($exchange) {
             $exchange->update(['status' => Exchange::CANCELLED]);
-            $sessions = $exchange->sessions()->where('status', ExchangeSession::SCHEDULED)
+            $sessions = $exchange->sessions()->whereIn('status', [ExchangeSession::PENDING, ExchangeSession::ACCEPTED])
                 ->lockForUpdate()->get();
             foreach ($sessions as $session) {
                 $this->credits->refundLearningSession($session);
@@ -102,71 +143,265 @@ class ExchangeService
         return $exchange;
     }
 
-    public function scheduleSession(Exchange $exchange, User $actor, array $data): ExchangeSession
+    public function requestSession(Exchange $exchange, User $learner, array $data): ExchangeSession
     {
-        $role = $data['session_role'];
-        unset($data['session_role']);
-
-        $session = DB::transaction(function () use ($exchange, $actor, $data, $role) {
+        $session = DB::transaction(function () use ($exchange, $learner, $data) {
             $lockedExchange = Exchange::query()->lockForUpdate()->findOrFail($exchange->id);
             $this->ensureStatus($lockedExchange, Exchange::ACTIVE);
-            $other = $lockedExchange->otherParticipant($actor);
-            $teacher = $role === 'teaching' ? $actor : $other;
-            $learner = $role === 'learning' ? $actor : $other;
+            if (! $lockedExchange->isParticipant($learner)) {
+                throw ValidationException::withMessages(['session' => 'You are not part of this exchange.']);
+            }
+
+            $teacher = $lockedExchange->otherParticipant($learner);
+            $this->lockScheduleParticipants($teacher->id, $learner->id);
+            $this->ensureProviderOffersSkill($teacher, (int) $data['skill_id']);
+            $start = Carbon::parse($data['scheduled_at']);
+            $duration = (int) $data['duration_minutes'];
+            $this->ensureNoScheduleConflict($teacher, $start, $duration);
+            $this->ensureNoScheduleConflict($learner, $start, $duration);
+
             $session = $lockedExchange->sessions()->create($data + [
-                'status' => ExchangeSession::SCHEDULED,
+                'requested_by_id' => $learner->id,
+                'status' => ExchangeSession::PENDING,
                 'teacher_id' => $teacher->id,
                 'learner_id' => $learner->id,
             ]);
             $this->credits->chargeLearningSession($learner, $session);
 
-            return $session->load('exchange');
+            return $session->load(['exchange', 'skill', 'teacher']);
         });
-        $exchange->otherParticipant($actor)->notify(new SessionScheduled($session));
+        $session->teacher->notify(new SessionScheduled($session));
 
         return $session;
     }
 
-    public function updateSession(ExchangeSession $session, User $actor, array $data): ExchangeSession
+    public function updateSession(ExchangeSession $session, User $learner, array $data): ExchangeSession
     {
-        $role = $data['session_role'] ?? null;
-        unset($data['session_role']);
-
-        $session = DB::transaction(function () use ($session, $actor, $data, $role) {
+        $session = DB::transaction(function () use ($session, $learner, $data) {
+            $exchange = Exchange::query()->lockForUpdate()->findOrFail($session->exchange_id);
             $session = ExchangeSession::query()->lockForUpdate()->findOrFail($session->id);
-            if (! $session->teacher_id && $role) {
-                $other = $session->exchange->otherParticipant($actor);
-                $teacher = $role === 'teaching' ? $actor : $other;
-                $learner = $role === 'learning' ? $actor : $other;
-                $session->update(['teacher_id' => $teacher->id, 'learner_id' => $learner->id]);
-                $this->credits->chargeLearningSession($learner, $session);
+            $this->ensureStatus($exchange, Exchange::ACTIVE);
+            $this->ensureSessionStatus($session, ExchangeSession::PENDING);
+            if ($session->requested_by_id !== $learner->id) {
+                throw ValidationException::withMessages(['session' => 'Only the learner who requested this session can edit it.']);
             }
+
+            $this->lockScheduleParticipants($session->teacher_id, $session->learner_id);
+            $teacher = User::query()->findOrFail($session->teacher_id);
+            $this->ensureProviderOffersSkill($teacher, (int) $data['skill_id']);
+            $start = Carbon::parse($data['scheduled_at']);
+            $duration = (int) $data['duration_minutes'];
+            $this->ensureNoScheduleConflict($teacher, $start, $duration);
+            $this->ensureNoScheduleConflict($learner, $start, $duration);
             $session->update($data);
 
-            return $session->load('exchange');
+            return $session->load(['exchange', 'skill', 'teacher']);
         });
-        $session->exchange->otherParticipant($actor)->notify(new SessionScheduled($session, updated: true));
+        $session->teacher->notify(new SessionScheduled($session, updated: true));
 
         return $session;
     }
 
-    public function cancelSession(ExchangeSession $session): void
+    public function acceptSession(ExchangeSession $session, User $teacher): ExchangeSession
     {
-        DB::transaction(function () use ($session) {
+        $session = DB::transaction(function () use ($session, $teacher) {
+            $exchange = Exchange::query()->lockForUpdate()->findOrFail($session->exchange_id);
             $session = ExchangeSession::query()->lockForUpdate()->findOrFail($session->id);
-            $this->ensureSessionStatus($session, ExchangeSession::SCHEDULED);
-            $this->credits->refundLearningSession($session);
-            $session->update(['status' => ExchangeSession::CANCELLED]);
+            $this->ensureStatus($exchange, Exchange::ACTIVE);
+            $this->ensureSessionStatus($session, ExchangeSession::PENDING);
+            if ($session->teacher_id !== $teacher->id || $session->requested_by_id === $teacher->id) {
+                throw ValidationException::withMessages(['session' => 'Only the skill provider can accept this request.']);
+            }
+            if (! $session->scheduled_at->isFuture()) {
+                throw ValidationException::withMessages(['scheduled_at' => 'The proposed session time has passed.']);
+            }
+
+            $this->lockScheduleParticipants($session->teacher_id, $session->learner_id);
+            $this->ensureNoScheduleConflict($teacher, $session->scheduled_at, $session->duration_minutes);
+            $this->ensureProviderOffersSkill($teacher, $session->skill_id);
+            $learner = User::query()->findOrFail($session->learner_id);
+            $this->ensureNoScheduleConflict($learner, $session->scheduled_at, $session->duration_minutes);
+            $session->update(['status' => ExchangeSession::ACCEPTED]);
+
+            return $session->load(['exchange', 'skill', 'learner']);
         });
+        $session->learner->notify(new SessionStatusChanged($session));
+
+        return $session;
     }
 
-    public function completeSession(ExchangeSession $session): void
+    public function rejectSession(ExchangeSession $session, User $teacher): ExchangeSession
     {
-        DB::transaction(function () use ($session) {
+        $session = DB::transaction(function () use ($session, $teacher) {
+            Exchange::query()->lockForUpdate()->findOrFail($session->exchange_id);
             $session = ExchangeSession::query()->lockForUpdate()->findOrFail($session->id);
-            $this->ensureSessionStatus($session, ExchangeSession::SCHEDULED);
-            $session->update(['status' => ExchangeSession::COMPLETED]);
+            $this->ensureSessionStatus($session, ExchangeSession::PENDING);
+            if ($session->teacher_id !== $teacher->id || $session->requested_by_id === $teacher->id) {
+                throw ValidationException::withMessages(['session' => 'Only the skill provider can reject this request.']);
+            }
+
+            $this->credits->refundLearningSession($session);
+            $session->update(['status' => ExchangeSession::REJECTED]);
+
+            return $session->load(['exchange', 'skill', 'learner']);
         });
+        $session->learner->notify(new SessionStatusChanged($session));
+
+        return $session;
+    }
+
+    public function cancelSession(ExchangeSession $session, User $actor): void
+    {
+        $session = DB::transaction(function () use ($session, $actor) {
+            $exchange = Exchange::query()->lockForUpdate()->findOrFail($session->exchange_id);
+            $session = ExchangeSession::query()->lockForUpdate()->findOrFail($session->id);
+            $this->ensureStatus($exchange, Exchange::ACTIVE);
+            $this->ensureSessionStatus($session, ExchangeSession::PENDING, ExchangeSession::ACCEPTED);
+            if (! $exchange->isParticipant($actor)
+                || ($session->status === ExchangeSession::PENDING && $session->requested_by_id !== $actor->id)
+                || ($session->status === ExchangeSession::ACCEPTED && ! $session->scheduled_at->isFuture())) {
+                throw ValidationException::withMessages(['session' => 'You cannot cancel this session now.']);
+            }
+
+            $this->credits->refundLearningSession($session);
+            $session->update(['status' => ExchangeSession::CANCELLED]);
+
+            return $session->load(['exchange', 'skill', 'teacher', 'learner']);
+        });
+        $session->exchange->otherParticipant($actor)->notify(new SessionStatusChanged($session));
+    }
+
+    public function completeSession(ExchangeSession $session, User $actor): void
+    {
+        $session = DB::transaction(function () use ($session, $actor) {
+            $exchange = Exchange::query()->lockForUpdate()->findOrFail($session->exchange_id);
+            $session = ExchangeSession::query()->lockForUpdate()->findOrFail($session->id);
+            $this->ensureStatus($exchange, Exchange::ACTIVE);
+            $this->ensureSessionStatus($session, ExchangeSession::ACCEPTED);
+            if (! $exchange->isParticipant($actor) || $session->scheduled_at->isFuture()) {
+                throw ValidationException::withMessages(['session' => 'This session cannot be completed before it starts.']);
+            }
+
+            $session->update(['status' => ExchangeSession::COMPLETED]);
+
+            return $session->load(['exchange', 'skill', 'teacher', 'learner']);
+        });
+        $session->exchange->otherParticipant($actor)->notify(new SessionStatusChanged($session));
+    }
+
+    public function adminUpdateSession(User $admin, ExchangeSession $session, string $nextStatus, string $reason): ExchangeSession
+    {
+        $session = DB::transaction(function () use ($admin, $session, $nextStatus, $reason) {
+            $exchange = Exchange::query()->lockForUpdate()->findOrFail($session->exchange_id);
+            $session = ExchangeSession::query()->lockForUpdate()->findOrFail($session->id);
+            $allowed = match ($session->status) {
+                ExchangeSession::PENDING => [ExchangeSession::ACCEPTED, ExchangeSession::REJECTED, ExchangeSession::CANCELLED],
+                ExchangeSession::ACCEPTED => [ExchangeSession::CANCELLED, ExchangeSession::COMPLETED],
+                default => [],
+            };
+            if (! in_array($nextStatus, $allowed, true)) {
+                throw ValidationException::withMessages(['status' => 'This administrative status change is not allowed.']);
+            }
+
+            if ($nextStatus === ExchangeSession::ACCEPTED) {
+                $this->ensureStatus($exchange, Exchange::ACTIVE);
+                if (! $session->scheduled_at->isFuture()) {
+                    throw ValidationException::withMessages(['scheduled_at' => 'The proposed session time has passed.']);
+                }
+                $this->lockScheduleParticipants($session->teacher_id, $session->learner_id);
+                $teacher = User::query()->findOrFail($session->teacher_id);
+                $learner = User::query()->findOrFail($session->learner_id);
+                $this->ensureNoScheduleConflict($teacher, $session->scheduled_at, $session->duration_minutes);
+                $this->ensureNoScheduleConflict($learner, $session->scheduled_at, $session->duration_minutes);
+                $this->ensureProviderOffersSkill($teacher, $session->skill_id);
+            }
+            if ($nextStatus === ExchangeSession::COMPLETED && $session->scheduled_at->isFuture()) {
+                throw ValidationException::withMessages(['scheduled_at' => 'A session cannot be completed before it starts.']);
+            }
+            if (in_array($nextStatus, [ExchangeSession::REJECTED, ExchangeSession::CANCELLED], true)) {
+                $this->credits->refundLearningSession($session);
+            }
+
+            $fromStatus = $session->status;
+            $session->update(['status' => $nextStatus]);
+            ExchangeSessionAdminAction::create([
+                'exchange_session_id' => $session->id,
+                'admin_id' => $admin->id,
+                'from_status' => $fromStatus,
+                'to_status' => $nextStatus,
+                'reason' => $reason,
+            ]);
+
+            return $session->load(['exchange', 'skill', 'teacher', 'learner']);
+        });
+
+        $this->notifySessionParticipants($session);
+
+        return $session;
+    }
+
+    private function ensureProviderOffersSkill(User $teacher, int $skillId): void
+    {
+        if (! $teacher->is_active || $teacher->role !== User::ROLE_STUDENT) {
+            throw ValidationException::withMessages([
+                'skill_id' => 'This student is not currently available to teach.',
+            ]);
+        }
+
+        $offersSkill = UserSkillListing::query()
+            ->where('user_id', $teacher->id)
+            ->where('skill_id', $skillId)
+            ->where('status', UserSkillListing::STATUS_ACTIVE)
+            ->where('listing_type', UserSkillListing::TYPE_OFFER)
+            ->exists();
+
+        if (! $offersSkill) {
+            throw ValidationException::withMessages([
+                'skill_id' => 'Choose an active skill offered by the other student.',
+            ]);
+        }
+    }
+
+    private function ensureNoScheduleConflict(User $participant, Carbon $start, int $duration, ?int $exceptSessionId = null): void
+    {
+        $end = $start->copy()->addMinutes($duration);
+        $earliestPossibleOverlap = $start->copy()->subMinutes(480);
+        $sessions = ExchangeSession::query()
+            ->where('status', ExchangeSession::ACCEPTED)
+            ->where(fn ($query) => $query->where('teacher_id', $participant->id)
+                ->orWhere('learner_id', $participant->id))
+            ->where('scheduled_at', '<', $end)
+            ->where('scheduled_at', '>=', $earliestPossibleOverlap)
+            ->when($exceptSessionId, fn ($query, $id) => $query->where('id', '!=', $id))
+            ->lockForUpdate()
+            ->get(['id', 'scheduled_at', 'duration_minutes']);
+
+        $conflicts = $sessions->contains(function (ExchangeSession $existing) use ($start, $end) {
+            $existingEnd = $existing->scheduled_at->copy()->addMinutes($existing->duration_minutes);
+
+            return $existing->scheduled_at->lt($end) && $existingEnd->gt($start);
+        });
+
+        if ($conflicts) {
+            throw ValidationException::withMessages([
+                'scheduled_at' => 'This time overlaps with another accepted session.',
+            ]);
+        }
+    }
+
+    private function lockScheduleParticipants(int ...$userIds): void
+    {
+        $userIds = collect($userIds)->unique()->sort()->values()->all();
+        User::query()->whereKey($userIds)->orderBy('id')->lockForUpdate()->get(['id']);
+    }
+
+    private function notifySessionParticipants(ExchangeSession $session): void
+    {
+        $session->loadMissing(['teacher', 'learner']);
+        collect([$session->teacher, $session->learner])
+            ->filter()
+            ->unique('id')
+            ->each(fn (User $participant) => $participant->notify(new SessionStatusChanged($session)));
     }
 
     public function sendMessage(Exchange $exchange, User $sender, string $body): Message

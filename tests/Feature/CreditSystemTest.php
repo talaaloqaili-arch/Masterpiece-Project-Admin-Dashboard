@@ -27,12 +27,12 @@ class CreditSystemTest extends TestCase
         ]);
     }
 
-    private function schedule(Exchange $exchange, User $actor, string $role): ExchangeSession
+    private function schedule(Exchange $exchange, User $learner): ExchangeSession
     {
-        $this->actingAs($actor)->post(route('sessions.store', $exchange), [
+        $this->actingAs($learner)->post(route('sessions.store', $exchange), [
+            'skill_id' => $exchange->listing->skill_id,
             'scheduled_at' => now()->addDays(2)->format('Y-m-d H:i'),
             'duration_minutes' => 60,
-            'session_role' => $role,
         ])->assertSessionHasNoErrors();
 
         return $exchange->sessions()->firstOrFail();
@@ -40,6 +40,8 @@ class CreditSystemTest extends TestCase
 
     private function completeAndClaim(ExchangeSession $session, User $teacher): CreditRequest
     {
+        $this->actingAs($teacher)->patch(route('sessions.accept', $session))->assertRedirect();
+        $this->travelTo($session->scheduled_at->copy()->addMinute());
         $this->actingAs($teacher)->patch(route('sessions.complete', $session))->assertRedirect();
         $this->actingAs($teacher)->post(route('sessions.credits.store', $session))->assertSessionHasNoErrors();
 
@@ -52,9 +54,9 @@ class CreditSystemTest extends TestCase
         $learner = User::factory()->create();
         $exchange = $this->activeExchange($teacher, $learner);
         $payload = [
+            'skill_id' => $exchange->listing->skill_id,
             'scheduled_at' => now()->addDays(2)->format('Y-m-d H:i'),
             'duration_minutes' => 60,
-            'session_role' => 'learning',
         ];
 
         $this->actingAs($learner)->post(route('sessions.store', $exchange), $payload)
@@ -63,7 +65,7 @@ class CreditSystemTest extends TestCase
         $this->assertDatabaseCount('exchange_sessions', 0);
 
         app(CreditService::class)->grantSignupBonus($learner);
-        $session = $this->schedule($exchange, $learner, 'learning');
+        $session = $this->schedule($exchange, $learner);
         $this->assertSame(0, app(CreditService::class)->balance($learner));
         $this->actingAs($learner)->get(route('sessions.index'))->assertOk()->assertSee('Your credits');
         $this->assertDatabaseHas('credit_system', [
@@ -91,7 +93,7 @@ class CreditSystemTest extends TestCase
         $learner = User::factory()->create();
         app(CreditService::class)->grantSignupBonus($learner);
         $exchange = $this->activeExchange($teacher, $learner);
-        $session = $this->schedule($exchange, $learner, 'learning');
+        $session = $this->schedule($exchange, $learner);
 
         $this->actingAs($learner)->patch(route('exchanges.cancel', $exchange))->assertRedirect();
 
@@ -112,7 +114,7 @@ class CreditSystemTest extends TestCase
         $admin = User::factory()->admin()->create();
         app(CreditService::class)->grantSignupBonus($learner);
 
-        $session = $this->schedule($this->activeExchange($teacher, $learner), $teacher, 'teaching');
+        $session = $this->schedule($this->activeExchange($teacher, $learner), $learner);
         $creditRequest = $this->completeAndClaim($session, $teacher);
         $this->assertSame(1, app(CreditService::class)->balance($teacher));
         $this->actingAs($admin)->get(route('admin.credits.index'))->assertOk()->assertSee($teacher->email);
@@ -142,9 +144,9 @@ class CreditSystemTest extends TestCase
         $admin = User::factory()->admin()->create();
         app(CreditService::class)->grantSignupBonus($learner);
 
-        $session = $this->schedule($this->activeExchange($teacher, $learner), $teacher, 'teaching');
+        $session = $this->schedule($this->activeExchange($teacher, $learner), $learner);
         $creditRequest = $this->completeAndClaim($session, $teacher);
-        $this->schedule($this->activeExchange(User::factory()->create(), $teacher), $teacher, 'learning');
+        $this->schedule($this->activeExchange(User::factory()->create(), $teacher), $teacher);
         $this->assertSame(0, app(CreditService::class)->balance($teacher));
 
         $this->actingAs($admin)->patch(route('admin.credits.update', $creditRequest), [
@@ -155,9 +157,9 @@ class CreditSystemTest extends TestCase
         $this->assertSame(-1, app(CreditService::class)->balance($teacher));
         $blockedExchange = $this->activeExchange(User::factory()->create(), $teacher);
         $this->actingAs($teacher)->post(route('sessions.store', $blockedExchange), [
+            'skill_id' => $blockedExchange->listing->skill_id,
             'scheduled_at' => now()->addDays(3)->format('Y-m-d H:i'),
             'duration_minutes' => 60,
-            'session_role' => 'learning',
         ])->assertSessionHasErrors('credits');
     }
 }

@@ -6,7 +6,7 @@
     <div class="auth-card register-card">
       <span class="tag">Join the community</span>
       <h2>Create your student account</h2>
-      <p class="mu register-intro">Public registration creates student accounts. Tell us one skill you can teach and one you want to learn — you can add more later.</p>
+      <p class="mu register-intro">Create your account with the essentials. You can add skills and availability from your dashboard later.</p>
       <div class="wants mb small register-credit-note"><i class="fa-solid fa-coins"></i> Your new account starts with 1 credit. Teach to earn more, or spend credits to learn.</div>
       <div class="auth-google-group">
         <a class="auth-google-button" href="{{ route('auth.google.redirect') }}"><i class="fa-brands fa-google" aria-hidden="true"></i>Continue with Google</a>
@@ -45,40 +45,6 @@
               <label for="password_confirmation">Confirm password <span class="req">*</span></label>
               <input id="password_confirmation" name="password_confirmation" type="password" class="inp" required autocomplete="new-password">
             </div>
-          </div>
-          <div class="form-grid register-skill-grid">
-            <div class="field">
-              <label for="teach_skill_id">I can teach</label>
-              <select id="teach_skill_id" name="teach_skill_id" class="@error('teach_skill_id') is-invalid @enderror inp">
-                <option value="">Choose later</option>
-                @foreach($skills as $category => $group)
-                  <optgroup label="{{ $category }}">
-                    @foreach($group as $skill)<option value="{{ $skill->id }}" @selected(old('teach_skill_id') == $skill->id)>{{ $skill->name }}</option>@endforeach
-                  </optgroup>
-                @endforeach
-              </select>
-              <x-error name="teach_skill_id" />
-            </div>
-            <div class="field">
-              <label for="learn_skill_id">I want to learn</label>
-              <select id="learn_skill_id" name="learn_skill_id" class="@error('learn_skill_id') is-invalid @enderror inp">
-                <option value="">Choose later</option>
-                @foreach($skills as $category => $group)
-                  <optgroup label="{{ $category }}">
-                    @foreach($group as $skill)<option value="{{ $skill->id }}" @selected(old('learn_skill_id') == $skill->id)>{{ $skill->name }}</option>@endforeach
-                  </optgroup>
-                @endforeach
-              </select>
-              <x-error name="learn_skill_id" />
-            </div>
-          </div>
-          <div class="field">
-            <span class="label">Availability for the skill you can teach</span>
-            @include('dashboard.listings._schedule-fields', ['prefix' => 'teach'])
-          </div>
-          <div class="field">
-            <span class="label">Availability for the skill you want to learn</span>
-            @include('dashboard.listings._schedule-fields', ['prefix' => 'learn'])
           </div>
           <button class="b by lg" type="submit" data-loading-text="Creating account…">Create student account</button>
           <p class="mu register-sign-in">Already registered? <a class="link" href="{{ route('login') }}">Sign in</a></p>

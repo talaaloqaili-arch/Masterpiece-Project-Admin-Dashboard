@@ -95,7 +95,8 @@
                             placeholder="Hi {{ $listing->user->name }}! I'd love to learn {{ $listing->skill->name }}…">{{ old('message') }}</textarea>
                   <x-error name="message" />
                 </div>
-                <button class="b by" type="submit" data-loading-text="Sending…"><i class="fa-solid fa-paper-plane"></i>Send request</button>
+                <div class="flash flash-info"><i class="fa-solid fa-credit-card"></i><span>Platform payment: <b>{{ number_format((float) config('services.stripe.exchange_fee'), config('services.stripe.currency') === 'jod' ? 3 : 2) }} {{ strtoupper(config('services.stripe.currency')) }}</b>. The exchange is unpaid until Stripe confirms payment.</span></div>
+                <button class="b by" type="submit" data-loading-text="Sending…"><i class="fa-solid fa-paper-plane"></i>Send request &amp; continue to payment</button>
               </form>
             @endif
           @endguest

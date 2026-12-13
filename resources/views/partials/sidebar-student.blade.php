@@ -16,6 +16,7 @@
       ],
       'Community' => [
           ['students.index', 'fa-users', 'Explore Students', 'students.show'],
+          ['students.matches', 'fa-wand-magic-sparkles', 'AI Smart Matches'],
           ['exchanges.requests', 'fa-inbox', 'Exchange Requests', null, $pendingCount],
           ['exchanges.active', 'fa-right-left', 'Active Exchanges', 'exchanges.show'],
           ['sessions.index', 'fa-calendar-days', 'Exchange Sessions'],
@@ -44,4 +45,7 @@
       </a>
     @endforeach
   @endforeach
+  <button class="side-cookie-settings" type="button" data-cookie-settings aria-controls="cookie-consent">
+    <i class="fa-solid fa-cookie-bite" aria-hidden="true"></i>Cookie settings
+  </button>
 </aside>

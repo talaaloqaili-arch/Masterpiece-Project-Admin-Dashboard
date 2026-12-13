@@ -15,8 +15,18 @@
   <div class="cluster mb">
     <span class="badge"><i class="fa-solid {{ $roadmap->skill->category->icon() }}"></i> {{ $roadmap->skill->category->name }}</span>
     <span class="badge badge-yellow">{{ $roadmap->skill->name }}</span>
+    @if($roadmap->current_level && $roadmap->target_level)
+      <span class="badge">{{ ucfirst($roadmap->current_level) }} to {{ ucfirst($roadmap->target_level) }}</span>
+    @endif
+    @if($roadmap->duration_weeks)
+      <span class="badge">{{ $roadmap->duration_weeks }} weeks · {{ $roadmap->hours_per_week }} hours/week</span>
+    @endif
     <span class="xs mu">Created {{ $roadmap->created_at->format('M j, Y') }}</span>
   </div>
+
+  @if($roadmap->goal)
+    <div class="panel mb"><b>Learning goal:</b> {{ $roadmap->goal }}</div>
+  @endif
 
   <ol class="timeline" style="max-width:820px">
     @foreach($roadmap->orderedSteps() as $step)

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\Skill;
 use App\Models\User;
 use App\Services\PlatformSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -10,6 +9,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Socialite\Contracts\Provider;
 use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\InvalidStateException;
 use Laravel\Socialite\Two\User as GoogleUser;
 use Tests\TestCase;
 
@@ -30,25 +30,13 @@ class AuthTest extends TestCase
         Socialite::shouldReceive('driver')->once()->with('google')->andReturn($provider);
     }
 
-    public function test_student_can_register_with_hashed_password_and_initial_skills(): void
+    public function test_student_can_register_with_only_account_details_and_hashed_password(): void
     {
-        [$teach, $learn] = Skill::factory()->count(2)->create();
-
         $this->post('/register', [
             'name' => 'Test Student',
             'email' => 'New@Example.com',
             'password' => 'Secret1234',
             'password_confirmation' => 'Secret1234',
-            'teach_skill_id' => $teach->id,
-            'learn_skill_id' => $learn->id,
-            'teach_day_of_week' => 1,
-            'teach_start_time' => '18:00',
-            'teach_end_time' => '20:00',
-            'teach_timezone' => 'Asia/Amman',
-            'learn_day_of_week' => 2,
-            'learn_start_time' => '17:00',
-            'learn_end_time' => '19:00',
-            'learn_timezone' => 'Asia/Amman',
             'role' => 'admin', // must be ignored
         ])->assertRedirect(route('dashboard'));
 
@@ -57,14 +45,34 @@ class AuthTest extends TestCase
         $this->assertSame('student', $user->role);
         $this->assertNotSame('Secret1234', $user->password);
         $this->assertTrue(Hash::check('Secret1234', $user->password));
-        $this->assertSame([$teach->id], $user->knownSkills()->pluck('skills.id')->all());
-        $this->assertSame([$learn->id], $user->wantedSkills()->pluck('skills.id')->all());
+        $this->assertDatabaseMissing('user_skill_listings', ['user_id' => $user->id]);
         $this->assertDatabaseHas('credit_system', [
             'user_id' => $user->id,
             'entry_kind' => 'transaction',
             'amount' => 1,
             'type' => 'signup_bonus',
         ]);
+    }
+
+    public function test_registration_page_does_not_ask_for_skill_schedules(): void
+    {
+        $this->get('/register')
+            ->assertOk()
+            ->assertDontSee('Start time')
+            ->assertDontSee('End time')
+            ->assertDontSee('teach_start_time')
+            ->assertDontSee('learn_start_time');
+    }
+
+    public function test_chatbot_is_not_loaded_on_login_or_registration_pages(): void
+    {
+        foreach ([route('login'), route('admin.login'), route('register')] as $url) {
+            $this->get($url)
+                ->assertOk()
+                ->assertDontSee('data-chatbot-widget')
+                ->assertDontSee('chatbot-widget.js')
+                ->assertDontSee('chatbot-widget.css');
+        }
     }
 
     public function test_registration_validates_input(): void
@@ -99,6 +107,18 @@ class AuthTest extends TestCase
         $this->get(route('auth.google.redirect'))
             ->assertRedirect(route('login'))
             ->assertSessionHasErrors('google');
+    }
+
+    public function test_google_callback_rejects_invalid_oauth_state(): void
+    {
+        $provider = \Mockery::mock(Provider::class);
+        $provider->shouldReceive('user')->once()->andThrow(new InvalidStateException);
+        Socialite::shouldReceive('driver')->once()->with('google')->andReturn($provider);
+
+        $this->get(route('auth.google.callback'))
+            ->assertRedirect(route('login'))
+            ->assertSessionHasErrors('google');
+        $this->assertGuest();
     }
 
     public function test_google_sign_in_creates_a_verified_student_and_signup_credit(): void
@@ -140,6 +160,23 @@ class AuthTest extends TestCase
         $this->assertAuthenticatedAs($user);
         $this->assertSame('google-existing-1', $user->fresh()->google_id);
         $this->assertNotNull($user->fresh()->email_verified_at);
+        $this->assertSame(User::ROLE_STUDENT, $user->fresh()->role);
+    }
+
+    public function test_google_sign_in_does_not_authenticate_admin_accounts(): void
+    {
+        User::factory()->admin()->create(['email' => 'admin@example.com']);
+        $this->mockGoogleProviderUser([
+            'id' => 'google-admin-1',
+            'name' => 'SkillBridge Admin',
+            'email' => 'admin@example.com',
+            'verified_email' => true,
+        ]);
+
+        $this->get(route('auth.google.callback'))
+            ->assertRedirect(route('login'))
+            ->assertSessionHasErrors('google');
+        $this->assertGuest();
     }
 
     public function test_google_sign_in_rejects_unverified_emails(): void
@@ -207,12 +244,67 @@ class AuthTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_admin_is_redirected_to_admin_dashboard_after_login(): void
+    public function test_admin_cannot_sign_in_through_regular_login(): void
     {
         User::factory()->admin()->create(['email' => 'admin@example.com']);
 
         $this->post('/login', ['email' => 'admin@example.com', 'password' => 'Password123'])
+            ->assertSessionHasErrors('email');
+        $this->assertGuest();
+    }
+
+    public function test_admin_can_sign_in_and_sign_out_through_admin_routes(): void
+    {
+        $admin = User::factory()->admin()->create(['email' => 'admin@example.com']);
+
+        $this->get(route('admin.login'))
+            ->assertOk()
+            ->assertSee('action="'.route('admin.login.store').'"', false);
+
+        $this->post(route('admin.login.store'), ['email' => 'admin@example.com', 'password' => 'Password123'])
             ->assertRedirect(route('admin.dashboard'));
+        $this->assertAuthenticatedAs($admin);
+        $this->get(route('admin.dashboard'))->assertOk();
+        $this->get(route('dashboard'))->assertForbidden();
+
+        $this->post(route('admin.logout'))->assertRedirect(route('home'));
+        $this->assertGuest();
+    }
+
+    public function test_students_cannot_sign_in_through_admin_login(): void
+    {
+        $student = User::factory()->create(['email' => 'student@example.com']);
+
+        $this->post(route('admin.login.store'), ['email' => 'student@example.com', 'password' => 'Password123'])
+            ->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        $this->post(route('login.store'), ['email' => 'student@example.com', 'password' => 'Password123'])
+            ->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($student);
+        $this->get(route('dashboard'))->assertOk();
+        $this->get(route('admin.dashboard'))->assertForbidden();
+    }
+
+    public function test_authenticated_users_are_redirected_to_their_own_dashboard_from_login_pages(): void
+    {
+        $student = User::factory()->create();
+        $this->actingAs($student)->get(route('admin.login'))->assertRedirect(route('dashboard'));
+        auth()->logout();
+
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin)->get(route('login'))->assertRedirect(route('admin.dashboard'));
+    }
+
+    public function test_inactive_accounts_cannot_access_either_dashboard(): void
+    {
+        $student = User::factory()->suspended()->create();
+        $this->actingAs($student)->get(route('dashboard'))->assertRedirect(route('login'));
+        $this->assertGuest();
+
+        $admin = User::factory()->admin()->suspended()->create();
+        $this->actingAs($admin)->get(route('admin.dashboard'))->assertRedirect(route('admin.login'));
+        $this->assertGuest();
     }
 
     public function test_suspended_user_cannot_log_in_and_is_signed_out_when_suspended(): void

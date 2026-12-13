@@ -17,14 +17,17 @@ class SkillController extends Controller
             'category' => ['nullable', 'integer'],
         ]);
 
-        return view('admin.skills', [
-            'skills' => Skill::with('category')->withCount(['listings', 'users'])
+        $skills = Skill::with('category')->withCount(['listings', 'users'])
                 ->when($filters['q'] ?? null, fn ($q, $t) => $q->where('name', 'like', "%{$t}%"))
                 ->when($filters['category'] ?? null, fn ($q, $c) => $q->where('category_id', $c))
-                ->orderBy('name')->paginate(20)->withQueryString(),
+                ->orderBy('name')->paginate(20)->withQueryString();
+        $editing = $request->filled('edit') ? Skill::find($request->integer('edit')) : null;
+
+        return view('admin.skills', [
+            'skills' => $skills,
             'categories' => Category::orderBy('name')->get(),
             'filters' => $filters,
-            'editing' => $request->filled('edit') ? Skill::find($request->integer('edit')) : null,
+            'editing' => $editing,
         ]);
     }
 

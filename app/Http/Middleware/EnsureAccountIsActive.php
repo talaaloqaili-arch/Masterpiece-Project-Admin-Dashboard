@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -27,9 +28,17 @@ class EnsureAccountIsActive
                 ], 403);
             }
 
-            return redirect()->route('login')->withErrors([
+            return redirect()->route($user->isAdmin() ? 'admin.login' : 'login')->withErrors([
                 'email' => 'Your account has been suspended. Please contact the SkillBridge team.',
             ]);
+        }
+
+        if (
+            $user
+            && $user->role === User::ROLE_STUDENT
+            && (! $user->last_active_at || $user->last_active_at->lt(now()->subMinutes(5)))
+        ) {
+            $user->forceFill(['last_active_at' => now()])->saveQuietly();
         }
 
         return $next($request);

@@ -15,7 +15,7 @@
   ];
   $coverImage = $coverImages[$listing->title] ?? null;
 @endphp
-<article class="card">
+<article {{ $attributes->merge(['class' => 'card']) }}>
   <div class="listing-cover" aria-hidden="true">
     @if($coverImage)
       <img src="{{ asset('images/cards/'.$coverImage) }}" alt="" loading="lazy" decoding="async">
